@@ -1,20 +1,26 @@
-# ADR-NNNN: Title
+# NNNN: Title
 
-- Status: Proposed | Accepted | Superseded by ADR-NNNN
+- Status: Proposed | Accepted provisionally | Accepted | Superseded by NNNN
 - Date: YYYY-MM-DD
+- Needed in: slice N
 
 ## Context
 
-What problem or constraint forces a decision?
+What forces a decision?
 
 ## Decision
 
-What was decided?
+## Advantages
 
-## Alternatives considered
+What this gives this project, in concrete terms.
 
-What else was evaluated, and why was it not chosen?
+## Trade-offs
 
-## Consequences
+| Alternative | What it does better | Why we did not choose it |
+| --- | --- | --- |
 
-What becomes easier, harder, or riskier?
+Costs that we accept:
+
+## How we check it
+
+## Reconsider when

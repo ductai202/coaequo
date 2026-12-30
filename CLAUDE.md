@@ -1,10 +1,10 @@
-# MigraProof
+# Coaequo
 
-Read `docs/PROJECT_INSTRUCTION.md` before planning or implementing; it is the source of truth for scope and phases. It is a local-only file: never commit it. If it is missing, ask the developer for it.
+Consult the developer's local-only project instructions before planning or implementing; they remain the source of truth for scope and phases and must not be committed. If missing, ask the developer for them.
 
 ## Current phase
 
-Phase 0 (scaffold) is done. Next is Phase 1: planning only (section 23). Do not write application code until the developer approves the architecture.
+Phase 1.4 is complete: the owner approved all 21 screen designs on 2026-12-30. Phase 1.5 (planning) is next: prepare and obtain approval for the first vertical-slice implementation plan. Proposed ADR extensions and measurement-dependent decisions retain their stated status. `docs/roadmap.md` sets the order of work: durable core first, then AI. Do not write application code until the relevant slice plan is approved. Keep local mockups and working notes out of commits.
 
 ## Rules that are easy to break
 
@@ -13,7 +13,7 @@ Phase 0 (scaffold) is done. Next is Phase 1: planning only (section 23). Do not 
 - Modular monolith plus background workers; no extra microservices.
 - One vertical slice at a time, tests first.
 - Never fabricate test, benchmark, or evaluation results.
-- Synthetic data only. No employer code, schemas, credentials, or customer records.
+- Synthetic data only. No proprietary code, private schemas, credentials, or customer records.
 
 ## Conventions
 
