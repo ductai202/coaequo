@@ -64,6 +64,7 @@ Each transition is one conditional update on the expected state and version, wit
 | `Unchanged` | The target already held the same values |
 | `Stale` | Source or target version changed; not written |
 | `Blocked` | Its parent record is not migrated |
+| `Held` | Canonical target identity busy/uncertain or ambiguous; no dispatch; reevaluate scope/version and approval only with proof |
 | `Rejected` | The target refused it permanently |
 | `Conflict` | The target holds unexpected values, or source rows disagree; not written |
 | `Unknown` | The outcome could not be proven yet; still unknown after all lookups means an operator must decide |
@@ -72,14 +73,18 @@ Each transition is one conditional update on the expected state and version, wit
 
 1. **Claim** with `FOR UPDATE SKIP LOCKED`, set the lease, and increase `lease_epoch`. Commit.
 2. **Recheck** plan state, approval, policy version, and current source versions.
-3. **Record intent:** mark items `Sending` with a new attempt. Commit.
+3. **Record intent:** acquire the canonical target identity row, validate/persist effect ownership, exact approved digest and attempt together with `Sending` in a short scoped transaction. Competing item Held, no send. Commit.
 4. **Dispatch** to the target with the stored idempotency key and expected version. Immediately before network send, recheck claimed lease epoch, plan state/approval and versions; use target-side fencing/idempotency or an actually exclusive/fenceable dispatcher where supported. No database transaction is open across the call.
 5. **Record outcomes**, only if `lease_epoch` is still the one claimed. Commit.
 6. **Acknowledge** the message.
 
 The lease renews while the batch runs. A worker observing loss stops sending and cannot record outcomes; conditional epoch fences local updates. **A local lease is not a remote dispatch fence.** A zombie worker can pause after persisting Sending (even after its last lease check), then resume and send after expiry. Target-side fencing checked at commit, verified target idempotency contract or an independently enforced exclusive/fenceable dispatch boundary is needed to prevent the relevant external effect. Without it, assume former dispatcher can still send until proven terminated or isolated. New worker may inspect/reconcile but cannot send another non-idempotent request merely after expiry or negative lookup. Termination/isolation proves no future dispatch, not that an existing in-flight request cannot later commit; both proofs matter. Report unknown outcomes or race incidents, never describe local epoch as exactly-once protection.
 
-The idempotency key is derived from tenant, target, entity, source identity, operation, source hash, and expected target version. It is computed once when the plan is created and then stored. Recomputing it after a successful write would give a different key.
+A validated plan pins the target namespace, canonical business identity, operation, expected version and exact outbound payload digest. At Sending admission atomically claim the durable cross-plan arbitration row, assign the logical effect ID and store the attempt idempotency key bound to that effect and exact payload. Never regenerate the key for retries or use a different payload with it. Source hash alone cannot identify the mapped outbound effect. See [ADR 0040](adr/0040-target-effect-arbitration.md).
+
+### Independent plans and identity arbitration
+
+A plan/batch lease protects its own local state, not another plan targeting the same destination object. Enforce the [production safety contract](production-safety-contract.md#1-one-namespace-and-one-unresolved-business-effect) before every dispatch, through the same durable tenant + canonical target connection + entity + canonical business identity row. Persist active/uncertain effect ownership and Sending in the same transaction; contenders become Held, including independent/child/incremental plans. No release on lease expiry, cancellation, terminal state, key expiry or negative lookup alone. An observed matching record is not proof that no late conflicting operation remains. Reconcile to prove safe release; fresh approved/versioned operation or exact same-key retry only under the contract. No global exactly-once or external uncoordinated-writer guarantee.
 
 ## Crash windows
 
@@ -216,3 +221,13 @@ Each row becomes an automated test that asserts the invariant, not a status code
 | P58 | Tenant selects disallowed provider/model/route, foreign credential or over cap; stale response cache | Reject outside explicit allowance, isolate caps/namespace and recheck current auth/config, never reuse decision or stale result | 3, 7 |
 | P59 | Tollgate outage/revoke during switch, attempt cost unknown | No direct fallback; retain outstanding usage; explicit newly authorized route and new job for future attempts only | 7 |
 | P60 | Scoped canary/kill/rollback or credential failure in tenant A while B runs | Only affected scope stops/reverts; verify pinned/in-flight outcome evidence, no silent broad rollout or cap reset; deterministic migration unaffected by AI-only control | 3, 7, 9 |
+| P61 | Independent overlapping plans on same identity; late commit/old sender and distinct payload | One unresolved durable owner, B dispatch count zero while A uncertain; actual target effects asserted, proof-only release and fresh validation | 1, 2, 8, 9, 10 |
+| P62 | Same stored key with changed payload; new plan or alias tries bypass | Reject altered digest/key and unresolved re-claim, hold until proof; same-effect retry only within verified contract | 1, 2, 8 |
+| P63 | Same numeric ID in two registered destination namespaces; foreign or ambiguous alias | Links/approval/attempt/readback isolated by verified target namespace, ambiguous identities held | 1, 2, 8 |
+| P64 | Broker down, PG healthy, worker restart and lost/duplicate notification | Degraded signaling, safe API reads/control and bounded admission/PG sweeps; no lost/duplicate effect | 1, 9 |
+| P65 | Discovery, pooled connection A then B/rollback/no scope | Metadata-only bootstrap, fresh tenant transaction, no global BYPASSRLS or leak, claim stays scoped | 1, 9 |
+| P66 | A backlog/slow target, B small job, 1/2/4 workers | B progress, bounded quotas/pool/queue, scoped overload, measured p95/queue drain/resources | 1, 9 |
+| P67 | PITR before external commit/unknown bill, missing object, stale revoked access | Outbound quarantine survives restart, validate manifest, recover or hold effects/usage/revoke; independent scoped release only with proof, record RPO/RTO | 9 |
+| P68 | Known-bad direct/transitive module dependency or writer reachable via AI DI registry | Static rejection and actual composition proof, core succeeds AI-off; no arbitrary in-process sandbox claim | 1, 3, 9 |
+| P69 | Direct and Vectigal route controls conflict, tenant selects foreign gateway alias or application key, or gateway UI/API tries upstream mutation | One scoped route CAS; direct standalone owns its controls; Vectigal route owns local binding/caps only and rejects upstream control, dual budget/cache/retry, foreign alias/key and silent direct fallback; replay remains offline | 3, 7, 9 |
+| P70 | Observed gateway policy/capability/model changes across steps, fallback prior to committed output, missing/untrustworthy served identity or unknown billed outcome | Pin local config only; record trustworthy request/policy/actual identity evidence or explicit unknown, recheck eligibility/alias and compatibility, pause/abstain on incompatible/unproven drift; preserve past usage/attempt history, no hidden replay/direct switch | 7, 9 |

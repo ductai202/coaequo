@@ -54,6 +54,14 @@ The important assumption is that prompt injection will sometimes succeed. The de
 | T33 | Stale concurrent/ungated provider config promotion, wrong served model, revoked route | Immutable config and route revisions, gate report/CAS, pinned job and current eligibility, no silent substitution | P56/P57 |
 | T34 | Wrong tenant gateway key/route or quota bypass on provider switch, stale cache | Explicit per-tenant binding, no Tollgate direct fallback, scoped epochs/budgets and unknown charge retained | P58/P59 |
 | T35 | Global blast radius from canary, kill or rollback and late provider response | Explicit tenant/purpose scope, current disable gate, provenance and cost retained, restricted redacted audit | P60 |
+| T36 | Independent plan/new key bypasses unresolved target effect | Durable canonical target identity owner, exact digest/key, proof-only release | P61/P62 |
+| T37 | Target alias or reused numeric identity links wrong destination | Validated canonical connector namespace, target-scoped FK/link/approval and hold ambiguity | P63 |
+| T38 | Global discovery or pooled transaction leaks another tenant | Metadata-only grant, fresh scoped transaction, nonowner RLS; no global bypass | P65 |
+| T39 | Saturated tenant, slow target or broker outage denies all tenants/control | Fair bounded shared quotas, bounded pools, degraded broker and protected control | P64/P66 |
+| T40 | Restore resurrects stale grant or loses proof/billing and replays writes | Independent quarantine, object/remote/current-access verification and scoped reviewed release | P67 |
+| T41 | AI reaches write via helper/DI or registry despite namespaces | Known-bad static fixture and actual composed capability checks; rule-only core | P68 |
+| T42 | Two control planes mutate upstream routing/credentials or double-admit/spend/retry; foreign gateway alias/key | Mode-specific API authorization and single scoped CAS route; Vectigal owns upstream controls/billing, Coaequo local binding/caps only; no admin/global key, remote write or direct cache/fallback | P69 |
+| T43 | Client asserts pinned gateway deployment/policy or labels an untrusted header as actual served model; drift or unknown cost discarded | Pin only local revision, independently verify alias/capability, record observed policy/request/time and trustworthy served/ledger evidence or unknown, gate continuation or abstain; no hidden retry or rewritten history | P70 |
 
 Row-level security is a second defence. Tenant application queries still filter by tenant. The platform plane has a separate metadata-only projection and explicit grants, no raw tenant table/RLS-bypass connection or default impersonation. See [platform administration](platform-administration.md).
 

@@ -83,6 +83,8 @@ For all features we also record tokens, cost, time, and retries of each call, an
 
 ## Platform configuration and route release gate
 
+Under proposed [ADR 0044](adr/0044-vectigal-control-ownership.md), app-specific prompts, context/RAG/ONNX, portable golden cases and deterministic grading, domain precedents and decision safety stay in Coaequo for Direct, Vectigal (`tollgate`) and Replay. Gateway generic evaluation controls cannot replace the app gate. P69/P70/T42/T43 deterministic hard cases include direct standalone; deny gateway upstream edits, dual quota/retry/cache, foreign alias/key, hidden fallback; local pin vs observed policy drift and independently trustworthy served identity/ledger or unknown. Record actual request-policy/config/evidence, compatible/unproven transition and cost separately; no fictional remote pin or model label. Actual gateway release/fake provider CI plus separately approved live held-out budget, no new results.
+
 Provider/config revision promotion requires comparable portable deterministic cases with versioned fixture, expected outcome and explicit rule before live evaluation; no measured score implied. Gate includes requested vs served model, tool/structured output and context limit, tenant route/credential scope and budget, stale config/cache admission, direct-only allowed fallback, Tollgate no-direct bypass, rate limit/retry and unknown billing, pinned vs new job, revoked credential/kill switch, canary/rollback isolation (P56-P60). Negative cases for tenant vs platform role and metadata-only access/lifecycle P53-P55 are deterministic integration/security checks, not LLM-judge metrics. PR replay/fake adapters and two synthetic tenants only, no API key/paid calls; approved fixed held-out live test for affected model/purpose/language with predeclared safety/quality/cost/latency gates, report digest and configuration revision. Missing/unrun/failed safety evidence blocks promotion; subjective judge only if a task actually needs it. See [platform administration](platform-administration.md).
 
 ## Cases
@@ -216,6 +218,10 @@ The evaluation on fixed cases says what we expect. Use shows what happens:
 Acceptance is not proof of correctness, because people also accept wrong proposals. A second person therefore checks a sample of accepted proposals again.
 
 Without real users, this part can only be shown with simulated reviewers. The project does not claim more.
+
+## Deterministic safety refinement (P61-P68)
+
+Add versioned synthetic scenario families for conflicting independent plans, changed payload/identity aliases, two distinct destinations, broker/degraded discovery + pooled tenant isolation, noisy tenant fairness, PITR quarantine with external commit and missing object, and AI composition boundary. Objective oracle: count actual sends AND actual target effects, durable owner/digest/outcome, denied wrong scope and safe release prerequisites; no model judge. Store held/unknown/blocked as distinct outcomes, no false success. Resource and RPO/RTO measurements are separate operational reports with declared target/baseline, observed gap, run provenance and missing data. P0 safety gate stops release regardless of aggregate quality, all initially NOT RUN; see [contract](production-safety-contract.md) and [fault catalogue](migration-execution.md#failure-catalogue).
 
 ## Limits
 

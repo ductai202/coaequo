@@ -4,7 +4,7 @@
 
 Coaequo is designed to help teams move data between learning and training management platforms, resolve ambiguous records, and verify what arrived at the destination. Instead of relying on one-off scripts and spreadsheets, it brings mapping, evidence, approvals, execution, and reconciliation into a single reviewable workflow.
 
-> **Project status - Phase 1.4 complete (2026-12-30).** The owner approved the 21-screen design family and this documentation milestone. Phase 1.5 is next: approve the first vertical-slice implementation plan. The repository contains a solution scaffold and design documentation, not a runnable application. The features and infrastructure below are planned. The reference scenario uses synthetic data and a simulated target; no production deployment, benchmark results, or real customer data are claimed.
+> **Project status - Phase 1.4 complete (2026-12-30).** The owner approved the 21-screen design family and this documentation milestone. Phase 1.5 planning completed on 2026-12-30: the owner approved publication of the ten vertical-slice plans as the implementation planning baseline. Slice 1 is next, gated by explicit execution authorization and the relevant decisions; all planned checks remain NOT RUN. The repository contains a solution scaffold and design documentation, not a runnable application. The features and infrastructure below are planned. The reference scenario uses synthetic data and a simulated target; no production deployment, benchmark results, or real customer data are claimed.
 
 ## What Coaequo is designed to do
 
@@ -19,6 +19,8 @@ Coaequo is designed to help teams move data between learning and training manage
 | Supervise the platform | Inspect tenant, account, job and health metadata across workspaces; manage scoped provider policies and audited lifecycle actions without exposing learner data or credentials. |
 
 The initial scenario covers learners, courses, enrollments, and learning progress migrating from legacy LMS/TMS platforms to a simulated destination. The workbench is intended for data engineers, stewards, approvers, operators, auditors, and tenant/platform administrators, with accessible English and Vietnamese interfaces. The 21-screen design family was approved as a design baseline on 2026-12-30; implementation, verification and final tuning remain ahead.
+
+The architecture review approved design corrections, not implementation: cross-plan target-effect arbitration, explicit target namespaces, tenant-fair work admission, broker-degraded PG recovery, least-privilege scoped discovery, and a backup/PITR recovery quarantine before any real pilot. [Production safety contract](docs/production-safety-contract.md) defines the invariants and evidence; all tests/benchmarks remain NOT RUN.
 
 ## Workflow
 
@@ -62,7 +64,7 @@ flowchart LR
 - **Platform controls:** metadata-only platform administration, controlled provider/model registry, credential references, explicit tenant routes and versioned rollout/rollback. Tenant admins select within the permitted policy; AI jobs pin an eligible config, and provider change does not change business approval.
 - **Delivery and observability:** Docker for local development, later Kubernetes delivery, OpenTelemetry, Prometheus and Grafana.
 
-Direct model access and recorded replay are planned alongside optional Tollgate integration. Neither a model provider nor Tollgate is required for the deterministic core. See [architecture](docs/architecture.md) and [decision records](docs/adr/README.md) for boundaries and trade-offs.
+Direct model access and recorded replay are planned alongside optional **Vectigal** integration (formerly Tollgate AI; compatibility route identifier `tollgate` remains). Coaequo owns direct provider settings and application-specific context, safety and evaluation; Vectigal alone owns its upstream provider deployments, monetary billing and provider resilience. Neither a model provider nor Vectigal is required for the deterministic core. See [control ownership](docs/adr/0044-vectigal-control-ownership.md). See [architecture](docs/architecture.md) and [decision records](docs/adr/README.md) for boundaries and trade-offs.
 
 ## Development roadmap
 
@@ -105,4 +107,4 @@ The design documents explain the approved workbench baseline, proposed architect
 | Execution and safety | [Migration execution](docs/migration-execution.md) · [Threat model](docs/threat-model.md) · [Operations](docs/operations.md) |
 | AI engineering | [AI design](docs/ai-design.md) · [Retrieval](docs/rag-design.md) · [Context engineering](docs/context-engineering.md) · [Evaluation](docs/evaluation.md) |
 | Platform administration | [Platform console and AI provider control](docs/platform-administration.md) |
-| Delivery and decisions | [Roadmap](docs/roadmap.md) · [Architecture decision records](docs/adr/README.md) |
+| Delivery and decisions | [Roadmap](docs/roadmap.md) · [Implementation plans (planning baseline)](docs/superpowers/plans/README.md) · [Architecture decision records](docs/adr/README.md) |

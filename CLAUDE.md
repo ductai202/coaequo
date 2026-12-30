@@ -4,7 +4,7 @@ Consult the developer's local-only project instructions before planning or imple
 
 ## Current phase
 
-Phase 1.4 is complete: the owner approved all 21 screen designs on 2026-12-30. Phase 1.5 (planning) is next: prepare and obtain approval for the first vertical-slice implementation plan. Proposed ADR extensions and measurement-dependent decisions retain their stated status. `docs/roadmap.md` sets the order of work: durable core first, then AI. Do not write application code until the relevant slice plan is approved. Keep local mockups and working notes out of commits.
+Phase 1.4 is complete: the owner approved all 21 screen designs on 2026-12-30. Phase 1.5 planning is complete: on 2026-12-30 the owner approved publication of the ten implementation plans in `docs/superpowers/plans/README.md` as the planning baseline. Slice 1 is next; obtain explicit execution authorization and relevant decision approvals, then review each later slice against actual predecessor evidence. No tasks are implied executed. Proposed ADR extensions and measurement-dependent decisions retain their stated status. `docs/roadmap.md` sets the order of work: durable core first, then AI. Do not write application code until the relevant slice execution is authorized. Keep local mockups and working notes out of commits.
 
 ## Rules that are easy to break
 

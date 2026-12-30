@@ -59,7 +59,7 @@ Redis is [not in the first design](adr/0029-no-redis.md). The three routes to a 
 
 Two rules are enforced by architecture tests:
 
-1. **Intelligence cannot reference Execution or any target write contract.** The model has no path to a write, whatever a prompt says.
+1. **Intelligence cannot reference Execution or any target write contract.** The intended capability boundary excludes every target write path; prove this with known-bad architecture fixtures and real composition/tool-registry tests. A shared assembly's internal visibility is not a compiler-enforced module boundary.
 2. **Execution cannot reference Intelligence.** Migrations run with AI switched off.
 
 Mapping and Review ask for AI help through an interface that Intelligence implements. The rule-only implementation is the default. Intelligence queries only read contracts for current eligible memory/evidence and cannot create a human decision. Cache, examples and precedent are untrusted candidate inputs, checked by current deterministic validation and human review. Context construction and attempt budgets belong to Intelligence; tenant quota may be delegated to Tollgate but Coaequo's local job/window caps never are. [Context design](context-engineering.md) details the module-local contracts; no extra service or database.
@@ -108,6 +108,8 @@ The alternatives and trade-offs of each choice are in the [ADRs](adr/README.md).
 
 PostgreSQL holds the truth about work; RabbitMQ only says that work may be available. A worker that receives a signal claims rows from the database. A periodic sweep finds work whose signal was lost. Losing, duplicating, or reordering a message therefore affects latency, not correctness.
 
+Broker interruption degrades notification rather than DB-owned work. A metadata-only discovery projection and new tenant-scoped non-owner transaction separate cross-tenant scheduling hints from content/claims. Durable quotas and fair bounded scheduling protect control-plane capacity. Per-role health, admission/backpressure, restore quarantine and measured release gates: [production safety contract](production-safety-contract.md) and [operations](operations.md).
+
 ## Main flow
 
 ```mermaid
@@ -140,3 +142,5 @@ sequenceDiagram
 ## Observability
 
 One trace connects request, job, batch, investigation, context manifest/reservation attempt, cache/memory eligibility, and target write/read-back. Database correlation and attempt IDs survive restart. AI spans follow pinned supported OpenTelemetry generative-AI conventions, without raw prompts, records or secrets. Restricted IDs belong in audit/traces/logs, never metric labels. Bound labels by module/purpose/outcome/route/connector/locale, not tenant/job/record/version hashes. [Operations](operations.md) defines SLI guardrails, fault runbooks, offline CI, staged synthetic shadow/canary, kill switches and tested rollback; implementation stays slice by slice.
+
+Target identity arbitration prevents independently approved plans from bypassing an unresolved effect; connector and approval pin the destination namespace and outbound digest. Keep a narrow AI read facade, no generic service locator or writer registry. See [ADR 0040](adr/0040-target-effect-arbitration.md) and [ADR 0043](adr/0043-module-boundary-proof.md).

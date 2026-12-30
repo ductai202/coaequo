@@ -1,0 +1,34 @@
+# 0044: Mode-aware AI control ownership and observed Vectigal policy
+
+- Status: Proposed clarification, design only
+- Date: 2026-12-30
+- Needed in: slices 3, 7, 9
+
+## Context
+
+Vectigal is the same gateway formerly named Tollgate AI; its repository slug, API compatibility names (including `tollgate`, `x-tollgate-policy-version`, `TOLLGATE_*`) remain unchanged. ADR 0026 stays accepted/historical. ADR 0039's versioned registry must not give Coaequo a second upstream control plane or imply it can pin a Vectigal policy/deployment from a client request. This clarification keeps direct/replay standalone and prevents conflicting configuration, reserve/retry/fallback and audit attribution.
+
+## Decision
+
+| Responsibility | Direct | Vectigal (`tollgate`) | Replay |
+| --- | --- | --- | --- |
+| Upstream provider deployments, model and credentials, region/retention policy | Coaequo registered direct adapter/config and secret references within approved scope | Vectigal authoritative; Coaequo never writes its router/admin/deployment state or provisions keys | None |
+| Route and local eligibility | Coaequo explicit tenant/purpose route, model allowlist, scoped CAS, local kill switch | Coaequo explicit tenant/purpose binding, allowed gateway **alias**, application-scoped key ref and compatibility contract, local kill switch; external entitlement also required | Synthetic fixture/revision only |
+| Monetary tenant budget, rate/concurrency and accounting | Coaequo direct tenant ledger and explicitly configured bounded resilience/fallback | Vectigal owns upstream monetary budget, provider rate/resilience/fallback/accounting and authoritative ledger; Coaequo does not duplicate these or enable direct cache, and can bound its own workload | No live call or billing |
+| Context and application safety | Coaequo in all modes: deterministic context/window and output reserve, job/agent token/time/call/cost ceilings/unknown reservations, classification/masking, RAG/ONNX, prompts, portable golden evaluation with deterministic rules, domain precedent and human validation/approval. | Same, no delegation of application safety to a generic gateway prompt/evaluation UI | Same validation, labelled playback |
+
+Platform mode-aware controls: direct registry can configure direct upstream adapter/model/secret ref, caps/cache/retry/fallback. Vectigal route cannot edit upstream providers, deployments, keys, region/retention, monetary budget, upstream retry/fallback or response cache; display observed read-only gateway status/alias/usage/version and an authorized console/request link if available. Coaequo may store/rotate only the explicitly authorized scoped application key reference (no global gateway admin key, remote mutation, automatic provisioning or provisioning of upstream keys). Optional read-only ledger/status uses separately authorized least-privilege identity. Tenant administrator selects only allowed route/alias/binding/caps. No shared database, distributed dual write, or gateway setter under a disguised read. Local and gateway data policies both checked; local does not assume external eligibility or compliance from alias presence.
+
+Local `PinnedAiConfig` means immutable Coaequo route/purpose/binding/application credential reference, alias and **verified compatible capability contract** plus local context/job limits, not locked upstream model/deployment/policy. Admission and every step recheck binding, current authorization/revocation/kill switch and approved alias availability (`GET /v1/models`), compatible context/window/output/tool/schema contract, local limits and observed gateway contract as applicable; aliases alone do not prove capability. Dispatch `POST /v1/chat/completions` with the authorized alias. Record returned `x-request-id` and `x-tollgate-policy-version` (policy snapshot used), returned requested/served identity only to the extent reliable; gateway fallback can select another deployment before committed output, headers may not identify the final deployment. Verify trusted response/ledger evidence scoped to tenant+binding+request; unresolved identity/usage remains explicitly unknown, never inferred from configured alias/header. No demonstrated request-side upstream revision lock, do not send invented pin header or claim one exists. If multi-step drift changes observed policy/model/capability/schema unexpectedly and compatibility is not demonstrably established through approved checks, pause/abstain and revalidate/re-approve a new scoped route/job as necessary; no stale conclusion, partial output or silent model swap. Retain historical attempts, response snapshot, audit and billing including unknown. Gateway owns retries/fallback among deployments; Coaequo permits at most a separately funded bounded new request on explicitly safe contract-authorized 429 with Retry-After and not `x-should-retry:false`; no nested retries on arbitrary 5xx/unknown/possibly billed outcome and no automatic gateway-to-direct. Local cancellation/revocation prevents new admitted dispatch, not guaranteed remote stop. New route or rollback CAS resolves future/new jobs only; old job can continue only within demonstrably compatible eligible configuration or park. Deterministic migration and prior approval history unaffected by AI-only route revision.
+
+## Alternatives and trade-offs
+
+| Choice | Trade-off |
+| --- | --- |
+| Coaequo controls Vectigal upstream deployments or repeats monetary quota/router | Central UI convenience, but unsafe dual authority/config drift, privileged keys/cost and recovery races |
+| Vectigal mandatory | One control plane, but breaks independent demo/direct route and app-specific controls |
+| Mode-aware single owner (chosen) | Separate console for upstream config/ledger; local binding and scoped checks still provide safe ergonomic operations and portable direct mode |
+
+## Verification and reconsideration
+
+P69/T42: direct standalone without Vectigal; direct owns configured direct controls; gateway mode UI+API refuses upstream edits/secret reveal/dual spend-reserve/retry/cache and foreign alias/binding; replay does not call a live provider. Two synthetic bindings, allowed aliases and read-only ledger identity, gateway unavailable and explicit new route, versioned CAS. P70/T43: observed policy/capability/model drift between steps, fallback before output and incomplete/ambiguous response; no false pin/final identity, preserve previous request IDs/revisions/cost/Unknown, gate compatible continuation or abstain, no automatic replay/direct switch. Exercise actual pinned release and fake provider under separately authorized implementation; offline CI no paid calls. See [platform](../platform-administration.md), [Slice 7 plan](../superpowers/plans/07-tollgate-integration.md). Reconsider remote control only under explicit separately scoped approved ADR and verified supported interface/security need; no invisible second control plane.

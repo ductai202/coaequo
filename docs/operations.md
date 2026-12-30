@@ -19,8 +19,20 @@ Operators need safe actions and evidence. Rule-only path remains available. Comm
 | Changed provider/model or served mismatch | Confirm requested vs served ID and response contract; suspend affected config | Pin compatible previously approved config and run replay + budgeted live evaluation; no silent model swap |
 | Partial stream, worker dies/cancels investigation | Mark incomplete, restore checkpoint with original limits, never accept partial | Repeat only safe funded work after outstanding attempt resolution; stable step/event sequence, manual fallback |
 | Platform role, tenant suspension or unsafe job state | Deny affected current grant/session, park new intake/dispatch only within explicit scope; inspect restricted metadata/audit without learner data | Recheck tenant role/approval and unknown attempts, no platform retry or global impersonation; resume only under tenant authority (P53-P55) |
+| Vectigal observed upstream policy/identity drift or missing evidence (P69/P70) | Verify local binding/alias and actual compatible contract, observe request/policy version/ledger with scoped read-only authority; pause/abstain if incompatible or unproven | Vectigal owns upstream controls/accounting; no admin mutation/dual quota/retry/cache or direct switch. Maintain local job/agent caps and original attempt/usage, Unknown held; approved new local route/job if needed |
 | Provider revision/credential revoked, bad canary or wrong tenant route | Disable affected tenant/purpose/config; preserve pinned revision/attempt billing, redacted change audit; no hidden route switch | Validate approved compatible revision, scoped rollback/new jobs; old running jobs continue only if still authorized/eligible, otherwise pause. No direct fallback for Tollgate; deterministic execution remains independent (P56-P60) |
 | Permission/telemetry leak | Disable path, revoke access and rotate compromised credentials via authorized operator, preserve restricted audit | Confirm tenant/record permissions and invalidate cache/memory; marker leak checks; report scope before restoring |
+
+## Production safety extension
+
+| Signal | Safe response |
+| --- | --- |
+| Identity owner stuck Sending/Unknown or competing plan | Hold contenders; investigate/reconcile through proof, no force release; preserve actual effect and dispatch evidence |
+| Broker unavailable with PG healthy | Degraded notification; safe API status/control and bounded admission available, worker uses fair tenant-scoped sweeps |
+| Tenant queue/target/pool cap or stale oldest-ready | Scope overload, protect read/control and other tenants, alert bounded aggregate age; adjust measured admission rather than retry storm |
+| Restore/missing snapshot object/unknown post-restore effects or billing | Restore quarantine independent of restored DB, no outbound writes/live AI; verify manifest, external evidence and current revoked access; independently authorize scope reopening |
+
+[Recovery and admission contract](production-safety-contract.md) defines role-specific probes, fair tenant/target quotas and pool budget, independent quarantine, backup/PITR and recovery drill. Set workload and RPO/RTO objectives before trial, report actual measured gap/time and uncertainty separately from software rollback. No HA/SLA claim from local test.
 
 ## Proposed SLIs, objectives and alerts
 

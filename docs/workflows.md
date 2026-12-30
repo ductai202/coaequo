@@ -135,6 +135,8 @@ Checks run in this order, and all results are shown together:
 
 A record that fails is excluded and listed. It does not block the others. The plan shows both numbers, and so does the approval request.
 
+The plan preview must bind validated target connection/identity contract and exact deterministic outbound payload digests to the scope hash. A target change invalidates approval; ambiguous alias or conflicting identity is Held.
+
 ## E. Approve
 
 **Trigger:** an engineer requests approval of a validated plan.
@@ -161,7 +163,7 @@ If two approvers decide at the same time, the database accepts the first. The se
 
 ## Calling AI: three routes
 
-Each tenant/purpose has one effective route under a versioned platform allowlist and tenant selection. The rest of the application calls the same interface; each new job resolves a pinned provider/route revision, and each attempt checks current eligibility, kill state, capability and budget. A resumed job uses the original revision/limits or pauses/abstains; no silent model swap. [Platform administration](platform-administration.md) covers registry, route proposal, scoped rollout and rollback.
+Each tenant/purpose has one effective route under a versioned platform allowlist and tenant selection. The rest of the application calls the same interface; each new job resolves a pinned local route revision/direct model or Vectigal binding+allowed alias/compatible contract, or replay fixture, and each attempt checks current eligibility, kill state, capability and budget. A resumed job uses the original local revision/limits while eligible, not a pinned upstream gateway policy/deployment. Vectigal (formerly Tollgate AI; `tollgate` literal retained) owns upstream configuration and provider resilience/billing. Verify alias/capability at each admission/step; record observed request and policy revision plus trustworthy served/ledger identity or unknown, pause/abstain for unexpected incompatible or unproven drift. No silent model switch or hidden direct fallback. See [ADR 0044](adr/0044-vectigal-control-ownership.md). [Platform administration](platform-administration.md) covers registry, route proposal, scoped rollout and rollback.
 
 ```mermaid
 flowchart TD
@@ -182,11 +184,11 @@ flowchart TD
 | --- | --- | --- | --- |
 | Budget for a tenant | Coaequo | Tollgate | None needed |
 | Retry | Known retryable 429/5xx/known-not-dispatched timeout, bounded by funded attempt and deadline; outcome unknown after dispatch is held | Only a 429 with `retry-after`, unless `x-should-retry` is `false`; no repeat on unknown | None |
-| Fallback to another provider | Only an explicitly evaluated compatible direct fallback in pinned policy, funded separately | Tollgate under pinned gateway contract; never direct | None |
+| Fallback to another provider | Only an explicitly evaluated compatible direct fallback in pinned policy, funded separately | Vectigal under verified compatible gateway contract (no upstream pin); never direct | None |
 | Cost shown | Actual usage and pinned price table when known; uncertain reserve flagged | Gateway ledger by request ID if available; unknown remains visible | "Recorded answer" |
 | Embeddings | Local | Local | Local |
 
-Model context window/output reserve and cumulative investigation/job limits always belong to Coaequo on every route. Tenant billed quota on gateway route remains Tollgate's responsibility, not bypassed. No Coaequo exact response cache on Tollgate. Partial, truncated or outcome-unknown response never promoted; retain budget evidence and reconcile separately before any authorized new attempt. See [context engineering](context-engineering.md).
+Model context window/output reserve and cumulative investigation/job limits always belong to Coaequo on every route. Tenant billed quota, upstream provider/deployment keys, region/retention and provider resilience/fallback/accounting on gateway route belong solely to Vectigal (Tollgate); Coaequo does not write its control plane or issue keys, retains local job/agent limits, app context/RAG/ONNX, prompts/golden rules/evaluation, precedents and safety. No shared DB, dual writer or admin key. No Coaequo exact response cache on Tollgate. Partial, truncated or outcome-unknown response never promoted; retain budget evidence and reconcile separately before any authorized new attempt. See [context engineering](context-engineering.md).
 
 **Errors from Tollgate** are translated once, at the border:
 
@@ -212,8 +214,12 @@ Model context window/output reserve and cumulative investigation/job limits alwa
 
 Platform identity and metadata scope are distinct from tenant context. Platform administrator filters tenant/account/job metadata, previews scoped lifecycle action, confirms reason and expected version; server checks current grant, writes redacted audit and safely parks affected intake/dispatch. Tenant operator must recheck approval/versions before resume, no platform approval or target write.
 
-Provider control: draft revision and show affected tenants, validate allowlisted adapter/model capabilities and credential reference, run replay and approved live/held-out gates, scope canary, promote with expected revision or roll back to compatible known-good config. Never use a live key in CI. New AI job resolves active revision; pinned jobs remain on eligible revision, revoked route disables new dispatch and retains unknown usage. Tenant admin may select approved route/model/budget only within platform allowance. See [platform administration](platform-administration.md).
+Provider control: draft revision and show affected tenants, validate allowlisted adapter/model capabilities and credential reference, run replay and approved live/held-out gates, scope canary, promote with expected revision or roll back to compatible known-good config. Never use a live key in CI. New AI job resolves active revision; pinned jobs remain on eligible revision, revoked route disables new dispatch and retains unknown usage. Tenant admin may select approved local route/model or gateway alias/binding/caps only within platform allowance; direct monetary quota editable locally only for direct, Vectigal upstream controls read-only/hidden with reason and console link. See [platform administration](platform-administration.md).
 
 ## Trace a value
 
 An auditor picks a record in the target and sees, for each field: the value, source file and row, transformation, mapping version, who accepted the mapping, AI proposal and evidence if there was one, approval, write attempts, and the last reconciliation result.
+
+## Independently approved overlapping plans
+
+A and B validate independently. After approval, A atomically owns the canonical target identity and persists Sending. B reaches the same identity and becomes Held, even if A's lease expires or A finishes with Unknown. The existing run/reconciliation screens show owner/uncertainty reason and safe next action (metadata only for platform). After authoritative effect and no-late-risk proof, A releases conditionally; B may proceed only with current plan/version/approval and fresh target proof. Two validated distinct target namespaces remain independent. No UI bypass and no new screen needed. [Contract](production-safety-contract.md#1-one-namespace-and-one-unresolved-business-effect).

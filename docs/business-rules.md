@@ -85,7 +85,7 @@ Every record is also identified by source system + external ID. The link between
 **Partial migration**
 
 - BR-14: A failed record does not roll back records already written. The run ends as partially completed and lists every unresolved record.
-- BR-15: A run never ends as completed while a record has an unknown outcome. If lookups are exhausted, it ends as partially completed and names that record.
+- BR-15: A run never ends as completed while a record has an unknown outcome. If lookups are exhausted, it ends as partially completed and names that record. The unresolved target identity remains owned across terminal plans; independently approved imports or child plans must not bypass that hold. Approval binds the validated target namespace and exact outbound payload digest; see [production safety contract](production-safety-contract.md).
 
 **Approval**
 

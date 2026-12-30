@@ -1,6 +1,6 @@
 # Roadmap
 
-Status: Proposed delivery roadmap. Phase 1.4 (design review) completed 2026-12-30: all 21 screen designs approved by the owner. Phase 1.5 (first vertical-slice implementation plan and owner approval) is next; no implementation approved by the screen decision.
+Status: Proposed delivery roadmap. Phase 1.4 (design review) completed 2026-12-30: all 21 screen designs approved by the owner. Phase 1.5 planning completed 2026-12-30: owner approved publication of the [implementation plan portfolio](superpowers/plans/README.md) covering all ten vertical slices as the planning baseline. Slice 1 is next, gated by explicit execution authorization and relevant decisions; no implementation or test result is implied.
 
 Work proceeds in vertical slices. Each one ends with something that runs, is tested, and can be shown. The durable core comes first, because AI suggestions are worth little if the system cannot write them safely, and because AI needs a baseline to be compared with.
 
@@ -12,12 +12,16 @@ Work proceeds in vertical slices. Each one ends with something that runs, is tes
 | 4 | Policy knowledge | Existing advanced RAG: hybrid search, reranking, corrective step, citations; reviewed domain precedent candidates; optional semantic retrieval seed experiment OFF |
 | 5 | Conflict investigator | Bounded tools/artifacts, structured context checkpoint, streaming, durable resume with original budget |
 | 6 | Open and advanced AI | MCP server, reconciliation explanations, judge, multi-agent experiment |
-| 7 | Tollgate integration and explicit tenant gateway route policy | Keys, delegated budgets, cost, and traces for each customer |
+| 7 | Vectigal integration (formerly Tollgate AI; `tollgate` route) and explicit tenant gateway binding | Scoped application keys, delegated gateway budgets, trustworthy observed policy/usage and traces |
 | 8 | Excel, PostgreSQL, and REST sources, progress and certificates | |
 | 9 | Kubernetes, platform fleet health/dashboard, runbooks, SBOM/release verification, scale tests, final demo | Load test with AI separate, scoped shadow/canary/kill switch/rollback |
 | 10 | Optional incremental sync | |
 
-Telemetry, tests, documentation, and CI are part of every slice. Slice 9 deepens them; it does not introduce them. Phase 1 stays planning: architecture baseline provisionally approved, extensions proposed, all 21 screen designs approved 2026-12-30 and Phase 1.4 closed. Phase 1.5 must detail and obtain approval for the first slice implementation plan before any app code. Proposed ADRs and measured parameters retain their gates. Context/memory/cache/examples not prerequisites for durable slices 1–2. Optional techniques off unless gated. Dataset-only eval delivers portable cases/expected outcomes/rules, not a mandatory runner or paid calls.
+Telemetry, tests, documentation, and CI are part of every slice. Slice 9 deepens them; it does not introduce them. Phase 1 stays planning: architecture baseline provisionally approved, extensions proposed, all 21 screen designs approved 2026-12-30 and Phase 1.4 closed. Phase 1.5 ten slice plans are approved for publication as a planning baseline; obtain explicit Slice 1 execution authorization and relevant proposed decisions before any app code, and review each later plan against evidence before execution. Proposed ADRs and measured parameters retain their gates. Context/memory/cache/examples not prerequisites for durable slices 1–2. Optional techniques off unless gated. Dataset-only eval delivers portable cases/expected outcomes/rules, not a mandatory runner or paid calls.
+
+### Architecture review corrections
+
+Owner approved P0/P1 design corrections on 2026-12-30, not application implementation. [Production safety contract](production-safety-contract.md) and proposed ADR 0040-0043 plus P61-P68/T36-T41: S01 cross-independent-plan arbitration, destination namespace, scoped discovery/degraded broker, baseline fair admission and module proof; S02/08/10 extend identity and uncertainty proof; S03 actual AI composition/AI-off; S09 measured fairness/resource limits and backup/PITR restore quarantine with RPO/RTO drill before any pilot with real data. Keep single modular monolith and approved 21 screens. No prod-ready claim before verified gates.
 
 ## Slice 1: the smallest end-to-end path
 
@@ -60,7 +64,7 @@ Each of steps 3 to 7 includes its screen. Step 8 completes language, empty, and 
 
 **Slice 6.** External MCP client uses read-only scoped tools, cannot reach foreign tenant or write/promotion/approval. Multi-agent experiment vs single-agent baseline reported whichever way it turns out; calibrated subjective judge only if needed, cannot override safety.
 
-**Slice 7.** Both systems run together in CI with synthetic tenants/two test keys and replay/fake model, trace proposal to gateway call and known vs unknown cost. Tollgate owns tenant spend, Coaequo request/job cap remains; no direct fallback/local response cache. Core works without gateway. P31–P34, P38, P45–P47 pass; live direct vs Tollgate comparison only approved/budgeted. Extend provider screen with explicit per-tenant gateway binding/delegation; P58-P60 route revoke/outage and no hidden direct fallback.
+**Slice 7.** Both systems run together in CI with synthetic tenants/two test keys and replay/fake model, trace proposal to gateway call and known vs unknown cost. Tollgate owns tenant spend, Coaequo request/job cap remains; no direct fallback/local response cache. Core works without gateway. P31–P34, P38, P45–P47 pass; live direct vs Tollgate comparison only approved/budgeted. Extend provider screen with explicit per-tenant alias/binding and local caps, not upstream gateway edits; direct retains upstream controls, Vectigal sole gateway authority. P58-P60 route revoke/outage and no hidden direct fallback; P69/P70/T42/T43 prove no dual control/retry/quota/cache, local pins versus observed gateway policy/actual identity, incompatible drift pauses/abstains. See proposed [ADR 0044](adr/0044-vectigal-control-ownership.md).
 
 **Slice 8.** The PostgreSQL and REST connectors resume after interruption. P28 and P29 pass.
 
@@ -91,5 +95,5 @@ Each of steps 3 to 7 includes its screen. Step 8 completes language, empty, and 
 | Operational alert thresholds and canary/rollback stop condition from baseline | Slice 9 (measure from slice 1) |
 | Public website | After slice 9, as separate work |
 | Platform grant provisioning and permitted lifecycle actions; metadata retention and emergency disable authority | Slice 1 platform scope |
-| Platform provider/model allowlist, credential store, purpose caps, explicit tenant rollout gate and rollback owner | Slice 3 provider control; 7 gateway delegation |
+| Direct provider/model allowlist and secret store, local purpose caps and scoped route rollout; Vectigal authorized aliases/application-key refs only, no upstream dual admin; observed gateway compatibility and cost evidence | Slice 3 provider control; 7 gateway delegation; 9 regression P69/P70 |
 | Repository license | First public announcement |
