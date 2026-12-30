@@ -1,4 +1,4 @@
-# MigraProof
+# Coaequo
 
 AI-assisted data migration and reconciliation workbench, built with C#/.NET.
 
