@@ -102,7 +102,7 @@ jobs:
           artifacts/tools/dotnet-CycloneDX Coaequo.slnx --output artifacts/sbom --output-format Json --filename dotnet.cdx.json
           npm --prefix web sbom --sbom-format=cyclonedx > artifacts/sbom/web.cdx.json
       - name: Upload only SBOMs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: coaequo-s01-sbom
           path: artifacts/sbom/*.json
