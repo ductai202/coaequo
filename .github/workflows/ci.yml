@@ -71,7 +71,29 @@ jobs:
         working-directory: tests/browser
         env:
           COAEQUO_STACK_URL: http://localhost:5080
-        run: npx playwright test --project=chromium-stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Only the four ephemeral synthetic browser credentials cross into this step.
+          # Do not source the dotenv file, export database/provider keys, or print the file.
+          for role in ENGINEER APPROVER OPERATOR PLATFORM; do
+            key="COAEQUO_DEMO_PASSWORD_${role}"
+            mapfile -t matches < <(grep "^$key=" ../../deploy/.env || true)
+            if [[ ${#matches[@]} -ne 1 ]]; then
+              echo "::error::Expected exactly one generated credential for $key"
+              exit 1
+            fi
+            value="${matches[0]#*=}"
+            value="${value%$'\r'}"
+            if [[ ! "$value" =~ ^[0-9a-f]{32}$ ]]; then
+              echo "::error::Invalid generated credential format for $key"
+              exit 1
+            fi
+            printf '::add-mask::%s\n' "$value"
+            export "$key=$value"
+          done
+          unset value matches
+          npx playwright test --project=chromium-stack
       - name: Restricted SBOM artifacts
         shell: bash
         run: |
