@@ -17,12 +17,23 @@ public sealed record SourceValue(SourceValueKind Kind, string? Text = null)
 
 public sealed record SourceField(string Name, string Kind, int Ordinal);
 public sealed record SealedSnapshot(Guid Id, Guid DatasetId, string Sha256, int SchemaVersion,
-    long Version, IReadOnlyList<SourceField> Fields, long AcceptedRows, long RejectedRows);
+    long Version, IReadOnlyList<SourceField> Fields, long AcceptedRows, long RejectedRows)
+{
+    public Guid? SourceConnectionId { get; init; }
+    public string? SourceSystem { get; init; }
+    public string? EntityKind { get; init; }
+    public string? SchemaDigest { get; init; }
+    public int ParserVersion { get; init; }
+    public string? ProjectionRevision { get; init; }
+    public bool IsTyped => SourceSystem is not null;
+}
 public sealed record SourceReadCursor(Guid TenantId, Guid SnapshotId, long AfterRow = 0);
 public sealed record SourceRecordRef(long RowNumber, string Hash, IReadOnlyDictionary<string, SourceValue> Fields)
 {
     public string? ExternalId { get; init; }
     public long? SourceVersion { get; init; }
+    public string? NaturalIdentity { get; init; }
+    public string? IdentityProblem { get; init; }
     public SourceValue Field(string name) => Fields.TryGetValue(name, out var value) ? value : SourceValue.Missing;
 }
 

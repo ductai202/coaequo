@@ -21,19 +21,36 @@ public sealed class SourceProblemException(string code, int statusCode,
 
 public sealed class SourcesService(Store store, IRawObjectStore objects, ImportLimits limits, DurableWorkSignal? signals = null)
 {
-    private const string ConnectionColumns = """id,name,kind,target_namespace AS TargetNamespace,'Ready' AS Status,revision AS Version""";
+    private const string ConnectionColumns = """
+        id,name,kind,target_namespace AS TargetNamespace,'Ready' AS Status,revision AS Version,
+        source_system AS SourceSystem,entity_kind AS EntityKind
+        """;
+    private sealed record ConnectionRow(Guid Id, string Name, string Kind, string? TargetNamespace,
+        string Status, long Version, string? SourceSystem, string? EntityKind)
+    {
+        public ConnectionView View() => new(Id, Name, Kind, TargetNamespace, Status, Version)
+        {
+            SourceSystem = SourceSystem, EntityKind = EntityKind
+        };
+    }
     private const string SnapshotColumns = """
         id,dataset_id AS DatasetId,state AS Status,revision,content_hash AS Sha256,read_count AS Read,
-        accepted_count AS Accepted,rejected_count AS Rejected,problem_code AS ProblemCode,created_at AS CreatedAt
+        accepted_count AS Accepted,rejected_count AS Rejected,problem_code AS ProblemCode,created_at AS CreatedAt,
+        source_connection_id AS SourceConnectionId,source_system AS SourceSystem,entity_kind AS EntityKind
         """;
     private sealed record SnapshotRow(Guid Id, Guid DatasetId, string Status, long Revision, string Sha256,
-        long Read, long Accepted, long Rejected, string? ProblemCode, DateTime CreatedAt)
+        long Read, long Accepted, long Rejected, string? ProblemCode, DateTime CreatedAt,
+        Guid? SourceConnectionId, string? SourceSystem, string? EntityKind)
     {
         public SnapshotView View(bool engineer)
         {
             bool canResume = engineer && Status == "Failed" && ProblemCode == "object_read_unavailable";
             return new(Id, DatasetId, Status, Revision, Sha256, Read, Accepted, Rejected, ProblemCode,
-                canResume ? ["resume"] : [], CreatedAt);
+                canResume ? ["resume"] : [], CreatedAt)
+            {
+                SourceConnectionId = SourceSystem is null ? null : SourceConnectionId,
+                SourceSystem = SourceSystem, EntityKind = EntityKind
+            };
         }
     }
 
@@ -43,11 +60,11 @@ public sealed class SourcesService(Store store, IRawObjectStore objects, ImportL
     public async Task<IReadOnlyList<ConnectionView>> ListConnectionsAsync(Guid tenantId, Guid? after, int limit, CancellationToken ct)
     {
         await using var tx = await store.OpenAsync(tenantId, ct);
-        return (await tx.Connection.QueryAsync<ConnectionView>(Cmd(tx, $"""
+        return (await tx.Connection.QueryAsync<ConnectionRow>(Cmd(tx, $"""
             SELECT {ConnectionColumns} FROM sources.system_connection
             WHERE tenant_id=@tenantId AND (CAST(@after AS uuid) IS NULL OR id > @after)
             ORDER BY id LIMIT @limit
-            """, new { tenantId, after, limit = Math.Clamp(limit, 1, 100) }, ct))).AsList();
+            """, new { tenantId, after, limit = Math.Clamp(limit, 1, 100) }, ct))).Select(r => r.View()).ToArray();
     }
 
     public async Task<ConnectionView?> FindConnectionAsync(Guid tenantId, Guid connectionId, CancellationToken ct)
@@ -56,10 +73,10 @@ public sealed class SourcesService(Store store, IRawObjectStore objects, ImportL
         return await FindConnectionInScopeAsync(tx, connectionId, ct);
     }
 
-    private static Task<ConnectionView?> FindConnectionInScopeAsync(ScopedTransaction tx, Guid id, CancellationToken ct) =>
-        tx.Connection.QuerySingleOrDefaultAsync<ConnectionView>(Cmd(tx, $"""
+    private static async Task<ConnectionView?> FindConnectionInScopeAsync(ScopedTransaction tx, Guid id, CancellationToken ct) =>
+        (await tx.Connection.QuerySingleOrDefaultAsync<ConnectionRow>(Cmd(tx, $"""
             SELECT {ConnectionColumns} FROM sources.system_connection WHERE tenant_id=@tenantId AND id=@id
-            """, new { tenantId = tx.TenantId, id }, ct));
+            """, new { tenantId = tx.TenantId, id }, ct)))?.View();
 
     public async Task<ConnectionView> CreateConnectionAsync(CurrentScope scope, CreateConnection input, CancellationToken ct)
     {
@@ -71,20 +88,25 @@ public sealed class SourcesService(Store store, IRawObjectStore objects, ImportL
             (input.Kind == "LearnerSimulator" && targetNamespace is not ("primary" or "secondary" or "nonidempotent")) ||
             (input.Kind == "CsvSource" && targetNamespace is not null))
             throw new SourceProblemException("connection_kind_not_supported", 400);
+        if ((input.SourceSystem is not null || input.EntityKind is not null) &&
+            (input.Kind != "CsvSource" || SourceDeclaration.Parse(input.SourceSystem, input.EntityKind) is null))
+        {
+            throw new SourceProblemException("source_declaration_invalid", 400);
+        }
 
         var id = Guid.CreateVersion7();
         await using var tx = await store.OpenAsync(tenantId, ct);
         await RequireActiveAsync(tx, ct);
-        var result = await tx.Connection.QuerySingleOrDefaultAsync<ConnectionView>(Cmd(tx, $"""
-            INSERT INTO sources.system_connection(tenant_id,id,name,kind,target_namespace)
-            VALUES(@tenantId,@id,@name,@kind,@targetNamespace)
+        var result = await tx.Connection.QuerySingleOrDefaultAsync<ConnectionRow>(Cmd(tx, $"""
+            INSERT INTO sources.system_connection(tenant_id,id,name,kind,target_namespace,source_system,entity_kind)
+            VALUES(@tenantId,@id,@name,@kind,@targetNamespace,@sourceSystem,@entityKind)
             ON CONFLICT DO NOTHING RETURNING {ConnectionColumns}
-            """, new { tenantId, id, name, input.Kind, targetNamespace }, ct));
+            """, new { tenantId, id, name, input.Kind, targetNamespace, input.SourceSystem, input.EntityKind }, ct));
         if (result is null)
             throw new SourceProblemException("connection_name_exists", 409);
         await AuditWriter.AppendAsync(tx, tenantId, scope.ActorId, "source.connection.created", id, input.Kind, ct);
         await tx.CommitAsync(ct);
-        return result;
+        return result.View();
     }
 
     public async Task<IReadOnlyList<DatasetView>> ListDatasetsAsync(Guid tenantId, Guid? after, int limit,
@@ -177,8 +199,11 @@ public sealed class SourcesService(Store store, IRawObjectStore objects, ImportL
                 SELECT {SnapshotColumns} FROM sources.snapshot
                 WHERE tenant_id=@tenantId AND content_hash=@sha AND state IN ('Receiving','Importing','Profiling','Sealed')
                     AND encoding=@encoding AND delimiter=@delimiter
+                    AND ((@sourceSystem::text IS NULL AND source_system IS NULL)
+                        OR (source_system=@sourceSystem AND source_connection_id=@sourceConnectionId))
                 ORDER BY (state='Sealed') DESC,created_at DESC LIMIT 1
-                """, new { tenantId, sha = raw.Sha256, encoding = dialect.EncodingName, delimiter = dialect.Delimiter.ToString() }, ct));
+                """, new { tenantId, sourceConnectionId, source.SourceSystem, sha = raw.Sha256,
+                    encoding = dialect.EncodingName, delimiter = dialect.Delimiter.ToString() }, ct));
             if (duplicate is not null && duplicatePolicy != "new-snapshot")
             {
                 if (duplicate.Status == "Receiving")

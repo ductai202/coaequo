@@ -11,16 +11,27 @@ namespace Coaequo.Modules.Sources.Infrastructure;
 public sealed class SnapshotReader(Store store) : ISnapshotReader
 {
     private sealed record Header(Guid Id, Guid DatasetId, string Sha256, int SchemaVersion, long Version,
-        long AcceptedRows, long RejectedRows);
-    private sealed record Payload(long RowNumber, string Hash, string Json, string? ExternalId, long? SourceVersion);
+        long AcceptedRows, long RejectedRows, Guid SourceConnectionId, string? SourceSystem, string? EntityKind,
+        string? SchemaDigest,int ParserVersion);
+    private sealed record Payload(long RowNumber, string Hash, string Json, string? ExternalId, long? SourceVersion,
+        string? NaturalIdentity, string? IdentityProblem,bool Typed);
 
     public async Task<SealedSnapshot?> FindSealedAsync(Guid tenantId, Guid snapshotId, CancellationToken ct)
     {
         await using var tx = await store.OpenAsync(tenantId, ct);
+        return await FindSealedAsync(tx,snapshotId,ct);
+    }
+
+    public static async Task<SealedSnapshot?> FindSealedAsync(ScopedTransaction tx,Guid snapshotId,CancellationToken ct)
+    {
+        var tenantId=tx.TenantId;
         var h = await tx.Connection.QuerySingleOrDefaultAsync<Header>(Cmd(tx, """
-            SELECT id,dataset_id AS DatasetId,content_hash AS Sha256,snapshot_version AS SchemaVersion,
-                revision AS Version,accepted_count AS AcceptedRows,rejected_count AS RejectedRows
-            FROM sources.snapshot WHERE tenant_id=@tenantId AND id=@snapshotId AND state='Sealed'
+            SELECT s.id,s.dataset_id AS DatasetId,s.content_hash AS Sha256,s.snapshot_version AS SchemaVersion,
+                s.revision AS Version,s.accepted_count AS AcceptedRows,s.rejected_count AS RejectedRows,
+                coalesce(s.source_connection_id,d.connection_id) AS SourceConnectionId,
+                s.source_system AS SourceSystem,s.entity_kind AS EntityKind,s.schema_digest AS SchemaDigest,s.parser_version AS ParserVersion
+            FROM sources.snapshot s JOIN sources.dataset d ON d.tenant_id=s.tenant_id AND d.id=s.dataset_id
+            WHERE s.tenant_id=@tenantId AND s.id=@snapshotId AND s.state='Sealed'
             """, new { tenantId, snapshotId }, ct));
         if (h is null)
             return null;
@@ -29,7 +40,11 @@ public sealed class SnapshotReader(Store store) : ISnapshotReader
             JOIN sources.field_profile p USING(tenant_id,snapshot_id,ordinal)
             WHERE f.tenant_id=@tenantId AND f.snapshot_id=@snapshotId ORDER BY f.ordinal
             """, new { tenantId, snapshotId }, ct))).AsList();
-        return new(h.Id, h.DatasetId, h.Sha256, h.SchemaVersion, h.Version, fields, h.AcceptedRows, h.RejectedRows);
+        return new(h.Id, h.DatasetId, h.Sha256, h.SchemaVersion, h.Version, fields, h.AcceptedRows, h.RejectedRows)
+        {
+            SourceConnectionId = h.SourceConnectionId, SourceSystem = h.SourceSystem, EntityKind = h.EntityKind,
+            SchemaDigest=h.SchemaDigest,ParserVersion=h.ParserVersion,ProjectionRevision=h.SourceSystem is null ? null : "typed-csv-v1"
+        };
     }
 
     public async Task<bool> IsCurrentSealedAsync(Guid tenantId, Guid snapshotId, string hash, CancellationToken ct)
@@ -61,14 +76,19 @@ public sealed class SnapshotReader(Store store) : ISnapshotReader
         await using var tx = await store.OpenAsync(cursor.TenantId, ct);
         var rows = await tx.Connection.QueryAsync<Payload>(Cmd(tx, """
             SELECT r.row_number AS RowNumber,r.content_hash AS Hash,r.payload::text AS Json,
-                r.external_id AS ExternalId,r.source_version AS SourceVersion
+                r.external_id AS ExternalId,r.source_version AS SourceVersion,
+                r.natural_identity AS NaturalIdentity,r.identity_problem AS IdentityProblem,(s.source_system IS NOT NULL) AS Typed
             FROM sources.source_record r JOIN sources.snapshot s ON s.tenant_id=r.tenant_id AND s.id=r.snapshot_id
             WHERE r.tenant_id=@TenantId AND r.snapshot_id=@SnapshotId AND r.row_number>@AfterRow AND s.state='Sealed'
             ORDER BY r.row_number LIMIT @limit
             """, new { cursor.TenantId, cursor.SnapshotId, cursor.AfterRow, limit }, ct));
         return rows.Select(r => new SourceRecordRef(r.RowNumber, r.Hash,
-            JsonSerializer.Deserialize<Dictionary<string, SourceValue>>(r.Json, ImportJobHandler.Json)
-            ?? throw new InvalidDataException("Source record object required."))
-        { ExternalId = r.ExternalId, SourceVersion = r.SourceVersion }).ToArray();
+            (r.Typed?TypedSourceRowIntegrity.ParseStoredPayload(r.Json):
+                JsonSerializer.Deserialize<Dictionary<string, SourceValue>>(r.Json, ImportJobHandler.Json))
+            ?? throw new InvalidDataException("Stored source record representation invalid."))
+        {
+            ExternalId = r.ExternalId, SourceVersion = r.SourceVersion,
+            NaturalIdentity = r.NaturalIdentity, IdentityProblem = r.IdentityProblem
+        }).ToArray();
     }
 }

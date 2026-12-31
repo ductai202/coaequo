@@ -25,9 +25,10 @@ public sealed class ImportJobHandler(Store store, IRawObjectStore objects, Impor
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private sealed record Claim(Guid Id, Guid Actor, string Status, string Sha256, long Size, string Encoding,
-        string Delimiter, int ParserVersion, long Checkpoint, string? SchemaDigest);
+        string Delimiter, int ParserVersion, long Checkpoint, string? SchemaDigest, string? SourceSystem, string? EntityKind);
     private sealed record Parsed(long Row, string? ExternalId, long? SourceVersion,
-        string? Hash, string? Payload, string? Formats, string? Problem);
+        string? Hash, string? Payload, string? Formats, string? Problem,
+        string? NaturalIdentity = null, string? IdentityProblem = null);
     private sealed class LeaseLostException : Exception;
 
     public async Task<bool> ProcessOneAsync(Guid tenantId, CancellationToken ct)
@@ -78,7 +79,8 @@ public sealed class ImportJobHandler(Store store, IRawObjectStore objects, Impor
             FROM next WHERE s.tenant_id=@tenantId AND s.id=next.id
             RETURNING s.id,s.requested_by AS Actor,s.state AS Status,s.content_hash AS Sha256,s.content_length AS Size,
                 s.encoding AS Encoding,s.delimiter AS Delimiter,s.parser_version AS ParserVersion,
-                s.checkpoint_row AS Checkpoint,s.schema_digest AS SchemaDigest
+                s.checkpoint_row AS Checkpoint,s.schema_digest AS SchemaDigest,
+                s.source_system AS SourceSystem,s.entity_kind AS EntityKind
             """, new { tenantId, lease }, ct));
         if (claim is not null)
         {
@@ -90,6 +92,9 @@ public sealed class ImportJobHandler(Store store, IRawObjectStore objects, Impor
 
     private async Task ParseAsync(Guid tenantId, Claim claim, Guid lease, Stream stream, CancellationToken ct)
     {
+        var declaration = SourceDeclaration.Parse(claim.SourceSystem, claim.EntityKind);
+        if ((claim.SourceSystem is not null || claim.EntityKind is not null) && declaration is null)
+            throw new CsvImportException("snapshot_source_provenance_invalid");
         string[]? fields = null;
         string[]? ordered = null;
         var checkpoint = claim.Checkpoint;
@@ -102,6 +107,11 @@ public sealed class ImportJobHandler(Store store, IRawObjectStore objects, Impor
             if (record.RowNumber == 1)
             {
                 fields = record.Cells.ToArray();
+                if (declaration is { } typed && EntityIdentityProjector.RequiredHeaders(typed)
+                    .Any(required => !fields.Contains(required, StringComparer.Ordinal)))
+                {
+                    throw new CsvImportException("typed_csv_identity_header_required");
+                }
                 ordered = fields.Order(StringComparer.Ordinal).ToArray();
                 var digest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(fields, Json)));
                 await EnsureHeaderAsync(tenantId, claim, lease, fields, digest, ct);
@@ -111,7 +121,7 @@ public sealed class ImportJobHandler(Store store, IRawObjectStore objects, Impor
                 continue;
             if (record.RowNumber > ImportLimits.MaxRows + 1)
                 throw new CsvImportException("csv_row_limit");
-            var parsed = Parse(record, fields!, ordered!);
+            var parsed = Parse(record, fields!, ordered!, declaration);
             batch.Add(parsed);
             bufferedCharacters += (parsed.Payload?.Length ?? 0) + (parsed.Formats?.Length ?? 0);
             // Bound retained batch payload even when allowed rows individually approach the record cap.
@@ -137,7 +147,7 @@ public sealed class ImportJobHandler(Store store, IRawObjectStore objects, Impor
         await tx.CommitAsync(ct);
     }
 
-    private static Parsed Parse(CsvRecord row, string[] fields, string[] ordered)
+    private static Parsed Parse(CsvRecord row, string[] fields, string[] ordered, SourceDeclaration? declaration)
     {
         if (row.Problem is not null || row.Cells.Count > fields.Length)
             return new(row.RowNumber, null, null, null, null, null, row.Problem ?? "csv_extra_columns");
@@ -158,12 +168,16 @@ public sealed class ImportJobHandler(Store store, IRawObjectStore objects, Impor
         var payload = JsonSerializer.SerializeToUtf8Bytes(canonical, Json);
         string? external = cells.GetValueOrDefault("tms_id") is { Kind: SourceValueKind.Value, Text: { } id }
             && id.Trim() is { Length: > 0 and <= 128 } ? id.Trim() : null;
+        var projection = declaration is { } typed ? EntityIdentityProjector.Project(typed, cells) : null;
+        if (projection is not null)
+            external = projection.ExternalId;
         string? versionText = cells.GetValueOrDefault("source_version") is { Kind: SourceValueKind.Value } version
             ? version.Text : null;
         long? sourceVersion = long.TryParse(versionText, NumberStyles.None, CultureInfo.InvariantCulture, out var versionValue) && versionValue > 0
             ? versionValue : null;
         return new(row.RowNumber, external, sourceVersion, Convert.ToHexStringLower(SHA256.HashData(payload)),
-            System.Text.Encoding.UTF8.GetString(payload), JsonSerializer.Serialize(formats, Json), null);
+            System.Text.Encoding.UTF8.GetString(payload), JsonSerializer.Serialize(formats, Json), null,
+            projection?.NaturalIdentity, projection?.IdentityProblem);
     }
 
     private async Task EnsureHeaderAsync(Guid tenantId, Claim claim, Guid lease, string[] fields, string digest, CancellationToken ct)
@@ -204,11 +218,12 @@ public sealed class ImportJobHandler(Store store, IRawObjectStore objects, Impor
             await tx.Connection.ExecuteAsync(Cmd(tx, """
                 CREATE TEMP TABLE import_staging(
                     row_number bigint NOT NULL, external_id text, source_version bigint,
-                    content_hash text, payload jsonb, formats jsonb, problem_code text
+                    content_hash text, payload jsonb, formats jsonb, problem_code text,
+                    natural_identity text, identity_problem text
                 ) ON COMMIT DROP;
                 """, new { }, ct));
             await using (var copy = await tx.Connection.BeginBinaryImportAsync("""
-                COPY pg_temp.import_staging(row_number,external_id,source_version,content_hash,payload,formats,problem_code)
+                COPY pg_temp.import_staging(row_number,external_id,source_version,content_hash,payload,formats,problem_code,natural_identity,identity_problem)
                 FROM STDIN (FORMAT BINARY)
                 """, ct))
             {
@@ -225,13 +240,17 @@ public sealed class ImportJobHandler(Store store, IRawObjectStore objects, Impor
                     await WriteTextAsync(copy, row.Payload, NpgsqlDbType.Jsonb, ct);
                     await WriteTextAsync(copy, row.Formats, NpgsqlDbType.Jsonb, ct);
                     await WriteTextAsync(copy, row.Problem, NpgsqlDbType.Text, ct);
+                    await WriteTextAsync(copy, row.NaturalIdentity, NpgsqlDbType.Text, ct);
+                    await WriteTextAsync(copy, row.IdentityProblem, NpgsqlDbType.Text, ct);
                 }
                 if (await copy.CompleteAsync(ct) != (ulong)rows.Count)
                     throw new CsvImportException("import_staging_accounting_failed");
             }
             var added = await tx.Connection.ExecuteAsync(Cmd(tx, """
-                INSERT INTO sources.source_record(tenant_id,snapshot_id,row_number,external_id,source_version,content_hash,payload,formats)
-                SELECT @tenantId,@id,row_number,external_id,source_version,content_hash,payload,formats
+                INSERT INTO sources.source_record(tenant_id,snapshot_id,row_number,external_id,source_version,content_hash,payload,formats,
+                    natural_identity,identity_problem)
+                SELECT @tenantId,@id,row_number,external_id,source_version,content_hash,payload,formats,
+                    natural_identity,identity_problem
                 FROM pg_temp.import_staging WHERE problem_code IS NULL;
                 INSERT INTO sources.rejected_row(tenant_id,snapshot_id,row_number,problem_code)
                 SELECT @tenantId,@id,row_number,problem_code FROM pg_temp.import_staging WHERE problem_code IS NOT NULL;
