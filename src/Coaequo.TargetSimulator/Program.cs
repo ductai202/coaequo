@@ -23,6 +23,7 @@ builder.Services.AddSingleton(services =>
     return NpgsqlDataSource.Create(connectionString.ConnectionString);
 });
 builder.Services.AddSingleton<LearnerStore>();
+builder.Services.AddSingleton<TypedTargetStore>();
 builder.Services.AddSingleton<FaultScenarioController>();
 
 var app = builder.Build();
@@ -34,4 +35,9 @@ app.UseExceptionHandler(error => error.Run(async context =>
 var options = app.Services.GetRequiredService<SimulatorOptions>();
 await app.Services.GetRequiredService<LearnerStore>().InitializeAsync(options.Namespaces.Values, app.Lifetime.ApplicationStopping);
 app.MapSimulator();
+if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
+{
+    await app.Services.GetRequiredService<TypedTargetStore>().InitializeAsync(app.Lifetime.ApplicationStopping);
+    app.MapTypedSimulator();
+}
 await app.RunAsync();
