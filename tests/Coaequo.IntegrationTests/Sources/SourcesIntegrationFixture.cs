@@ -1,6 +1,7 @@
 
 using System.Security.Cryptography;
 using System.Net.Http;
+using System.Net.Sockets;
 using Amazon.S3;
 using System.Text;
 using Coaequo.Modules.Access.Contracts;
@@ -103,7 +104,9 @@ public sealed class SourcesIntegrationFixture : IAsyncLifetime
             }
             catch(Exception ex) when (!probeToken.IsCancellationRequested &&
                 (ex is AmazonS3Exception aws && (aws.ErrorCode=="NoSuchBucket" || (int)aws.StatusCode == 0 || (int)aws.StatusCode>=500)
-                 || ex is HttpRequestException or HttpIOException or TimeoutException))
+                 || ex is HttpRequestException or HttpIOException or TimeoutException
+                 // Linux may surface a TCP reset as IOException rather than HttpIOException.
+                 || ex is IOException { InnerException: SocketException { SocketErrorCode: SocketError.ConnectionReset } }))
             {
                 TestContext.Current.SendDiagnosticMessage("Disposable SeaweedFS startup not ready: {0}",Describe(ex));
                 await Task.Delay(TimeSpan.FromMilliseconds(250),probeToken);

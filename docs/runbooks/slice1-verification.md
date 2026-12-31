@@ -55,7 +55,7 @@ Final state is **NeedsReconciliation** because 3,046 held records require furthe
 
 ## Still open
 
-- **Remote CI/release delivery:** workflow and SBOM checked locally; baked updated API/worker exercised on the local stack. GitHub Actions has not been run on this code revision, and no signed/published release is asserted. Remote CI, real deployment and release review remain separate.
+- **Remote CI/release delivery:** first hosted Ubuntu run [52879072469](https://github.com/ductai202/coaequo/actions/runs/52879072469) for commit `4b7181d` restored and built cleanly (0 warnings/errors; Docker 28.0.4, API 1.48). Unit and architecture projects passed; 11 integration cases failed in disposable SeaweedFS fixture initialization, before their assertions, on a Linux `IOException` with inner `SocketException(ConnectionReset)` during the signed startup PUT. The existing bounded readiness filter did not cover this exception shape. The follow-up adds that narrow startup-only exception to the existing 45-second signed PUT/read-back gate, leaving application retries and test assertions unchanged. The hosted rerun is required; no signed/published release, real deployment or release readiness is asserted.
 - **Production readiness:** no real target, customer data, provider traffic, service level, HA, measured disaster recovery or pilot result is asserted. Later slices must satisfy their own acceptance and approvals. The 5 GiB Windows headroom guard is an operational constraint for this run, not a measured hardware minimum.
 
 See [local development](local-development.md), [unknown-write response](unknown-write.md), [worker recovery](worker-recovery.md), [production safety](../production-safety-contract.md), and [benchmark instructions](../../benchmarks/README.md).
