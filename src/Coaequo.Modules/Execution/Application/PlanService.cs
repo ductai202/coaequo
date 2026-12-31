@@ -51,7 +51,7 @@ public sealed partial class PlanService(Store store,ISnapshotReader snapshots,IP
         ScopeAuthorization.DemandTenant(scope);
         await using var tx=await store.OpenAsync(scope.TenantId!.Value,ct);
         var rows=(await tx.Connection.QueryAsync<PlanRow>(PlanQueries.Sql(tx,"SELECT "+PlanQueries.Columns+" "+"""
-             FROM execution.migration_plan WHERE tenant_id=@tenant AND (@cursor::uuid IS NULL OR id<@cursor)
+             FROM execution.migration_plan WHERE tenant_id=@tenant AND plan_shape=1 AND (@cursor::uuid IS NULL OR id<@cursor)
              ORDER BY id DESC LIMIT 101
              """,new {tenant=tx.TenantId,cursor},ct))).AsList();
         var result=new List<PlanView>(rows.Count);
@@ -227,6 +227,8 @@ public sealed partial class PlanService(Store store,ISnapshotReader snapshots,IP
     {
         var snapshot=await snapshots.FindSealedAsync(tenant,snapshotId,ct)
             ?? throw new ScopeException("sealed_snapshot_required",409);
+        if (snapshot.IsTyped)
+            throw new ScopeException("typed_snapshot_requires_v2",409);
         var mapping=await mappings.FindPublishedAsync(tenant,mappingId,mappingVersion,ct)
             ?? throw new ScopeException("published_mapping_required",409);
         if (mapping.SnapshotId!=snapshotId || mapping.SnapshotHash!=snapshot.Sha256 || mapping.SchemaVersion!=snapshot.SchemaVersion)

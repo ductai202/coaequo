@@ -54,7 +54,7 @@ internal static class PlanQueries
     internal static async Task<PlanRow> GetAsync(ScopedTransaction tx,Guid id,CancellationToken ct,bool takeLock=false)
     {
         return await tx.Connection.QuerySingleOrDefaultAsync<PlanRow>(Sql(tx,
-            "SELECT "+Columns+" FROM execution.migration_plan WHERE tenant_id=@tenant AND id=@id"+
+            "SELECT "+Columns+" FROM execution.migration_plan WHERE tenant_id=@tenant AND id=@id AND plan_shape=1"+
             (takeLock?" FOR UPDATE":""), new { tenant=tx.TenantId,id },ct))
             ?? throw new ScopeException("plan_not_found",404);
     }

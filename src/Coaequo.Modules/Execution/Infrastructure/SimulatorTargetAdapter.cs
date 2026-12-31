@@ -48,11 +48,12 @@ internal sealed class SimulatorTransport(IHttpClientFactory clients,IConfigurati
     }
 
     internal async Task<HttpResponseMessage> RequestAsync(TargetBinding binding,HttpMethod method,string subpath,
-        Action<HttpRequestMessage>? configure,CancellationToken ct)
+        Action<HttpRequestMessage>? configure,CancellationToken ct,string protocol="v1")
     {
+        if(protocol is not("v1" or "v2") || (protocol=="v2" && method!=HttpMethod.Get)) throw new InvalidOperationException("Typed transport is read-only at validation stage.");
         using var client=clients.CreateClient("coaequo-local-simulator");
         using var request=new HttpRequestMessage(method,
-            new Uri(binding.BaseAddress,"/sim/v1/"+binding.Route+"/"+subpath));
+            new Uri(binding.BaseAddress,"/sim/"+protocol+"/"+binding.Route+"/"+subpath));
         var operation=method==HttpMethod.Put?"write":subpath=="capabilities"?"capability":"lookup";
         using var activity=Telemetry.StartActivity("target.simulator.request",ActivityKind.Client);
         activity?.SetTag("coaequo.target.operation",operation);
@@ -208,8 +209,16 @@ public static class ExecutionComposition
         services.AddScoped<Coaequo.Modules.Execution.Application.PlanService>();
         services.AddScoped<Coaequo.Modules.Execution.Application.PlanControlService>();
         services.AddScoped<Coaequo.Modules.Review.Application.ApprovalService>();
+        services.AddScoped<Coaequo.Modules.Review.Application.BusinessPolicyService>();
+        services.AddScoped<IEntityLinkReader,EntityLinkRepository>();
         services.AddSingleton<SimulatorTransport>();
         services.AddSingleton<ITargetOutcomeReader,SimulatorOutcomeReader>();
+        services.AddSingleton<IBundleTargetReader,BundleTargetReader>();
+        services.AddScoped<Coaequo.Modules.Execution.Application.BundlePlanService>();
+        services.AddScoped<IBundleValidationReader>(s=>s.GetRequiredService<Coaequo.Modules.Execution.Application.BundlePlanService>());
+        services.AddScoped<Coaequo.Modules.Review.Application.ConflictCaseService>();
+        services.AddScoped<Coaequo.Modules.Review.Contracts.IConflictCaseReader>(s=>s.GetRequiredService<Coaequo.Modules.Review.Application.ConflictCaseService>());
+        services.AddScoped<Coaequo.Modules.Review.Contracts.IConflictResolutionReader>(s=>s.GetRequiredService<Coaequo.Modules.Review.Application.ConflictCaseService>());
         if (allowWorkerWrites)
         {
             services.AddSingleton<ITargetWriteAdapter,SimulatorTargetAdapter>();

@@ -7,6 +7,8 @@ using Coaequo.Modules.Sources.Infrastructure;
 using Coaequo.Modules.Execution.Infrastructure;
 using Coaequo.Modules.Execution.Contracts;
 using Coaequo.Modules.Reconciliation.Application;
+using Coaequo.Modules.Review.Application;
+using Coaequo.Modules.Review.Contracts;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
@@ -72,7 +74,7 @@ app.MapGet("/health/ready", async (Store store, IConfiguration config, Cancellat
     await store.ReadyAsync(ct,checkIdentity:true)
         ? Results.Ok(new { status = "ready", signal = await CapSetup.BrokerSignalStatusAsync(config,ct) })
         : Results.Json(new { status = "unready", database = "unavailable" }, statusCode: 503));
-var api = app.MapGroup("/api/v1").MapSession().MapWorkspace().MapPlatform().MapPlans().MapReconciliation();
+var api = app.MapGroup("/api/v1").MapSession().MapWorkspace().MapPlatform().MapPlans().MapReconciliation().MapConflicts().MapBundlePlans();
 api.MapSourcesMapping();
 app.Map("/api/{**unmatched}", () => Results.NotFound());
 app.MapFallbackToFile("index.html");
