@@ -37,6 +37,8 @@ public static class SourcesMappingEndpoints
         services.AddSingleton<IMappingSuggestionService, RuleMappingSuggestionService>();
         services.AddSingleton<MappingReviewService>();
         services.AddSingleton<IPublishedMappingReader>(sp => sp.GetRequiredService<MappingReviewService>());
+        services.AddSingleton<TypedMappingService>();
+        services.AddSingleton<ITypedPublishedMappingReader>(sp=>sp.GetRequiredService<TypedMappingService>());
         return services;
     }
 
@@ -143,6 +145,29 @@ public static class SourcesMappingEndpoints
             var scope = http.RequireTenant("Engineer");
             return Results.Ok(await service.PublishAsync(scope, id, input, ct));
         });
+        api.MapGet("/typed-mappings/policy",async (HttpContext http,TypedMappingService service,CancellationToken ct)=>
+            Results.Ok(await service.GetPolicyAsync(http.RequireTenant(),ct)));
+        api.MapGet("/typed-mappings",async (HttpContext http,TypedMappingService service,Guid? after,int? limit,CancellationToken ct)=>
+            Results.Ok(await service.ListAsync(http.RequireTenant(),after,limit??50,ct)));
+        api.MapPost("/typed-mappings",async (HttpContext http,TypedMappingService service,CreateTypedMapping input,CancellationToken ct)=>
+        {
+            var view=await service.CreateAsync(http.RequireTenant("Engineer"),input,ct);
+            return Results.Created($"/api/v1/typed-mappings/{view.Id}",view);
+        });
+        api.MapGet("/typed-mappings/{id:guid}",async (HttpContext http,TypedMappingService service,Guid id,CancellationToken ct)=>
+            Results.Ok(await service.GetAsync(http.RequireTenant(),id,null,ct)));
+        api.MapGet("/typed-mappings/{id:guid}/versions/{version:long}/fields",async (
+            HttpContext http,TypedMappingService service,Guid id,long version,CancellationToken ct)=>
+            Results.Ok(await service.GetAsync(http.RequireTenant(),id,version,ct)));
+        api.MapGet("/typed-mappings/{id:guid}/versions/{version:long}/fields/{field}/preview",async (
+            HttpContext http,TypedMappingService service,Guid id,long version,string field,CancellationToken ct)=>
+            Results.Ok(await service.PreviewAsync(http.RequireTenant(),id,version,field,ct)));
+        api.MapPost("/typed-mappings/{id:guid}/decisions",async (HttpContext http,TypedMappingService service,
+            Guid id,MappingDecision input,CancellationToken ct)=>
+            Results.Ok(await service.DecideAsync(http.RequireTenant("Engineer"),id,input,ct)));
+        api.MapPost("/typed-mappings/{id:guid}/publish",async (HttpContext http,TypedMappingService service,
+            Guid id,PublishTypedMapping input,CancellationToken ct)=>
+            Results.Ok(await service.PublishAsync(http.RequireTenant("Engineer"),id,input,ct)));
         return parent;
     }
 

@@ -33,7 +33,7 @@ public sealed class MappingReviewService(Store store, ISnapshotReader snapshots,
         return (await tx.Connection.QueryAsync<MappingListItem>(Cmd(tx, """
             SELECT id,name,snapshot_id AS SnapshotId,revision,
                 CASE WHEN state='Published' THEN revision END AS PublishedVersion,state AS Status
-            FROM mapping.mapping_definition WHERE tenant_id=@tenantId AND (CAST(@after AS uuid) IS NULL OR id>@after)
+            FROM mapping.mapping_definition WHERE tenant_id=@tenantId AND mapping_shape=1 AND (CAST(@after AS uuid) IS NULL OR id>@after)
             ORDER BY id LIMIT @limit
             """, new { tenantId, after, limit = Math.Clamp(limit, 1, 100) }, ct))).AsList();
     }
@@ -209,7 +209,7 @@ public sealed class MappingReviewService(Store store, ISnapshotReader snapshots,
             SELECT EXISTS(SELECT 1 FROM mapping.mapping_version v
                 JOIN mapping.mapping_definition d ON d.tenant_id=v.tenant_id AND d.id=v.mapping_id
                 WHERE v.tenant_id=@tenantId AND v.mapping_id=@mappingId AND v.version=@version AND v.content_hash=@hash
-                    AND d.state='Published' AND d.revision=v.version AND v.policy_version=@policy)
+                    AND d.mapping_shape=1 AND v.mapping_shape=1 AND d.state='Published' AND d.revision=v.version AND v.policy_version=@policy)
             """, new { tenantId = tx.TenantId, mappingId, version, hash, policy = RuleMappingSuggestionService.PolicyVersion }, ct));
 
     public async Task<MappingVersion?> FindPublishedAsync(Guid tenantId, Guid mappingId, long version, CancellationToken ct)
@@ -237,28 +237,33 @@ public sealed class MappingReviewService(Store store, ISnapshotReader snapshots,
 
     private static Task<Definition?> GetDefinitionAsync(ScopedTransaction tx, Guid id, bool lockRow, CancellationToken ct) =>
         tx.Connection.QuerySingleOrDefaultAsync<Definition>(Cmd(tx, $"""
-            SELECT {DefinitionColumns} FROM mapping.mapping_definition WHERE tenant_id=@tenantId AND id=@id
+            SELECT {DefinitionColumns} FROM mapping.mapping_definition WHERE tenant_id=@tenantId AND id=@id AND mapping_shape=1
             {(lockRow ? "FOR UPDATE" : "")}
             """, new { tenantId = tx.TenantId, id }, ct));
 
     private static Task<VersionRow?> FindVersionInScopeAsync(ScopedTransaction tx, Guid id, long version, CancellationToken ct) =>
         tx.Connection.QuerySingleOrDefaultAsync<VersionRow>(Cmd(tx, $"""
             SELECT {VersionColumns} FROM mapping.mapping_version v
-            WHERE v.tenant_id=@tenantId AND v.mapping_id=@id AND v.version=@version AND EXISTS(
+            WHERE v.tenant_id=@tenantId AND v.mapping_id=@id AND v.version=@version AND v.mapping_shape=1 AND EXISTS(
                 SELECT 1 FROM mapping.mapping_definition d WHERE d.tenant_id=v.tenant_id AND d.id=v.mapping_id
-                    AND d.state='Published' AND d.revision=v.version
+                    AND d.mapping_shape=1 AND d.state='Published' AND d.revision=v.version
             )
             """, new { tenantId = tx.TenantId, id, version }, ct));
 
     private static async Task<IReadOnlyList<DecisionRow>> DecisionsAsync(ScopedTransaction tx, Guid id, long revision, CancellationToken ct) =>
         (await tx.Connection.QueryAsync<DecisionRow>(Cmd(tx, """
             SELECT DISTINCT ON(target_field) target_field AS TargetField,decision,reason,pipeline::text
-            FROM mapping.mapping_decision WHERE tenant_id=@tenantId AND mapping_id=@id AND revision<=@revision
+            FROM mapping.mapping_decision WHERE tenant_id=@tenantId AND mapping_id=@id AND mapping_shape=1 AND revision<=@revision
             ORDER BY target_field,revision DESC
             """, new { tenantId = tx.TenantId, id, revision }, ct))).AsList();
 
-    private async Task<SealedSnapshot> RequireSnapshotAsync(Guid tenantId, Guid id, CancellationToken ct) =>
-        await snapshots.FindSealedAsync(tenantId, id, ct) ?? throw Problem("sealed_snapshot_required", 404);
+    private async Task<SealedSnapshot> RequireSnapshotAsync(Guid tenantId, Guid id, CancellationToken ct)
+    {
+        var snapshot = await snapshots.FindSealedAsync(tenantId, id, ct) ?? throw Problem("sealed_snapshot_required", 404);
+        if (snapshot.IsTyped)
+            throw Problem("typed_snapshot_requires_v2", 409);
+        return snapshot;
+    }
 
     private MappingView BuildView(Definition def, SealedSnapshot snapshot, IReadOnlyList<DecisionRow> decisions,
         bool canMutate, VersionRow? version)
