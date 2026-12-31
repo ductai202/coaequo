@@ -25,7 +25,7 @@
           <label class="form-field">{{ i18n.t('delimiter') }}
             <select name="delimiter" [(ngModel)]="delimiter"><option value=",">{{ i18n.t('comma') }}</option><option value=";">{{ i18n.t('semicolon') }}</option><option [value]="'\t'">{{ i18n.t('tab') }}</option></select>
           </label>
-          <label class="form-field">{{ i18n.t('csvFile') }}<input #fileInput type="file" name="file" accept=".csv,text/csv" (change)="selectFile($event)" required></label>
+          <label class="form-field">{{ i18n.t('csvFile') }}<input #fileInput type="file" name="file" accept=".csv,text/csv" (change)="selectFile($event)" [attr.aria-invalid]="file() && !validFile() ? 'true' : null" [attr.aria-describedby]="file() && !validFile() ? 'csv-file-error' : null" required></label>
         </div>
         @if (selectedConnection()?.sourceSystem === 'TargetExport') { <p class="notice">{{ i18n.t('targetEvidenceHelp') }}</p> }
         <label class="checkbox"><input type="checkbox" name="hasHeader" [(ngModel)]="hasHeader" required>
@@ -34,7 +34,7 @@
         @if (connections.data()?.nextCursor) {
           <div class="actions"><button type="button" [disabled]="connections.loading()" (click)="moreConnections()">{{ i18n.t('loadMore') }}: {{ i18n.t('connections') }}</button></div>
         }
-        @if (file() && !validFile()) { <p class="notice warn" role="alert">{{ i18n.t('invalidFile') }}</p> }
+        @if (file() && !validFile()) { <p id="csv-file-error" class="notice warn" role="alert">{{ i18n.t('invalidFile') }}</p> }
         @if (upload.error()?.existingSnapshotId; as existing) {
           <div class="notice warn">
             <strong>{{ i18n.language() === 'vi' ? 'Tệp này đã có bản chụp.' : 'This file already has a snapshot.' }}</strong>
