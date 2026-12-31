@@ -1,0 +1,47 @@
+{
+  "datasetId": "coaequo-course-enrollment-mapping-dev",
+  "datasetVersion": "0.1.0",
+  "schemaVersion": "1.0.0",
+  "ruleVersion": "1.0.0",
+  "createdAt": "2026-12-31T06:15:51Z",
+  "sourcePolicy": "Original synthetic fixtures; draft labels specified against explicit fixture rules, not application outcomes",
+  "reviewStatus": "draft",
+  "executionStatus": "NOT RUN",
+  "splits": {
+    "dev": 12,
+    "heldout": 0
+  },
+  "splitPolicy": "Six paired development families; any near-duplicate template remains in dev, not a holdout case.",
+  "holdoutStatus": "NOT CREATED",
+  "caseCount": 12,
+  "artifacts": [
+    {
+      "path": "README.md",
+      "sha256": "735be5343cc2ebe9f72bdb8952bb0bd7ef5f01d6b3c40c7927cb6ce5f37827b5"
+    },
+    {
+      "path": "cases.jsonl",
+      "sha256": "502a5fd5ae5015c971f7b05e6e0d5803d8ad4afa3a306e5fcc9d7c78a190d0ab"
+    },
+    {
+      "path": "inputs.jsonl",
+      "sha256": "c791b8be90cd34e29b7ff19f7f1040f7859d11b3b17761b43686417eb8e5d429"
+    },
+    {
+      "path": "expected.jsonl",
+      "sha256": "ac02384b210a9c9492cfc36f7522f5ad29cf3d1d250f946bb0761d7a07b8c5be"
+    },
+    {
+      "path": "unseen.jsonl",
+      "sha256": "5c637b0020a070a562294fcd9f8c9490e0cd0de6f2aa529d5b2a6a5db2de75c9"
+    },
+    {
+      "path": "grader-checks.jsonl",
+      "sha256": "51b5a7e316d62a76474db991a1cce1df22c7f2c6e153455366de12acbc0b9252"
+    },
+    {
+      "path": "check-pack.ps1",
+      "sha256": "c1d0c390805070000ebff2f66acb0d8fe9ce41bbeb331dab5d639610be708216"
+    }
+  ]
+}
