@@ -1,2 +1,14 @@
 <Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Coaequo.Api/Coaequo.Api.csproj" />
+    <Project Path="src/Coaequo.Worker/Coaequo.Worker.csproj" />
+    <Project Path="src/Coaequo.Modules/Coaequo.Modules.csproj" />
+    <Project Path="src/Coaequo.TargetSimulator/Coaequo.TargetSimulator.csproj" />
+    <Project Path="src/Coaequo.DataGenerator/Coaequo.DataGenerator.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Coaequo.UnitTests/Coaequo.UnitTests.csproj" />
+    <Project Path="tests/Coaequo.IntegrationTests/Coaequo.IntegrationTests.csproj" />
+    <Project Path="tests/Coaequo.ArchitectureTests/Coaequo.ArchitectureTests.csproj" />
+  </Folder>
 </Solution>

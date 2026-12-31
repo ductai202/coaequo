@@ -1,0 +1,51 @@
+
+<div class="stage">
+  <div class="actions"><button type="button" (click)="refresh()">{{ i18n.t('refresh') }}</button></div>
+  <cq-feedback [working]="profile.loading()" [error]="profile.error()" />
+  @if (profile.data(); as data) {
+    @if (!data.complete || data.snapshot.status !== 'Sealed') {
+      <p class="notice warn" role="status">{{ i18n.t('workingSnapshot') }}</p>
+    }
+    <section class="panel stack">
+      <div class="split"><h2>{{ i18n.t('snapshot') }}</h2><cq-badge [value]="data.snapshot.status" /></div>
+      <dl class="fact-grid">
+        <div><dt>{{ i18n.t('id') }}</dt><dd><code>{{ data.snapshot.id }}</code></dd></div>
+        <div><dt>{{ i18n.t('created') }}</dt><dd>{{ i18n.date(data.snapshot.createdAt) }}</dd></div>
+        @if (data.snapshot.sha256) { <div><dt>{{ i18n.t('fingerprint') }}</dt><dd><code>{{ data.snapshot.sha256 }}</code></dd></div> }
+      </dl>
+      <div class="actions"><a class="button" [routerLink]="['/datasets', data.snapshot.datasetId]">{{ i18n.t('datasets') }}</a></div>
+    </section>
+    <section class="panel stack">
+      <h2>{{ i18n.t('rowAccounting') }}</h2>
+      <dl class="fact-grid">
+        <div><dt>{{ i18n.t('rowsRead') }}</dt><dd class="metric">{{ i18n.number(data.snapshot.read) }}</dd></div>
+        <div><dt>{{ i18n.t('rowsAccepted') }}</dt><dd class="metric">{{ i18n.number(data.snapshot.accepted) }}</dd></div>
+        <div><dt>{{ i18n.t('rowsRejected') }}</dt><dd class="metric">{{ i18n.number(data.snapshot.rejected) }}</dd></div>
+      </dl>
+      @if (data.rejections.length) {
+        <details><summary>{{ i18n.t('rowsRejected') }}</summary>
+          <ul>@for (row of data.rejections; track row.code) { <li>{{ i18n.label(row.code) }}: {{ i18n.number(row.count) }}</li> }</ul>
+        </details>
+      }
+    </section>
+    <section class="panel stack">
+      <h2>{{ i18n.t('schema') }}</h2>
+      @if (!data.fields.length) { <p class="muted">{{ i18n.t('noFields') }}</p> }
+      @else {
+        <cq-table [label]="i18n.t('schema')"><table>
+          <thead><tr><th scope="col">{{ i18n.t('field') }}</th><th scope="col">{{ i18n.t('type') }}</th>
+            <th scope="col">{{ i18n.label('missing') }}</th><th scope="col">{{ i18n.language() === 'vi' ? 'Giá trị giữ chỗ' : 'Placeholder values' }}</th>
+            <th scope="col">{{ i18n.t('nullCount') }}</th><th scope="col">{{ i18n.t('blankCount') }}</th>
+            <th scope="col">{{ i18n.t('distinctCount') }}</th></tr></thead>
+          <tbody>@for (field of data.fields; track field.ordinal) {
+            <tr><th scope="row"><code>{{ field.name }}</code></th><td>{{ i18n.label(field.dataType) }}</td>
+              <td>{{ i18n.number(field.presence.missing) }}</td><td>{{ i18n.number(field.presence.placeholder) }}</td><td>{{ i18n.number(field.presence.null) }}</td><td>{{ i18n.number(field.presence.empty) }}</td><td>{{ i18n.number(field.distinctCount) }}</td></tr>
+          }</tbody>
+        </table></cq-table>
+      }
+    </section>
+    @if (canMap(data)) {
+      <div class="actions"><a class="button primary" routerLink="/mappings" [queryParams]="{ snapshotId: data.snapshot.id }">{{ i18n.t('newMapping') }}</a></div>
+    }
+  }
+</div>

@@ -1,0 +1,94 @@
+name: Coaequo Slice 1 CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coaequo-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+          dotnet-version: 8.0.x
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.22.3
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            tests/browser/package-lock.json
+      - name: Locked .NET restore and native tests
+        run: |
+          dotnet restore Coaequo.slnx --locked-mode
+          dotnet build Coaequo.slnx --no-restore -c Release
+          dotnet test --solution Coaequo.slnx --no-build -c Release
+      - name: Angular compile and tests
+        working-directory: web
+        run: |
+          npm ci
+          npm audit --audit-level=high
+          npm run test:ci
+          npm run build
+      - name: Browser contract and responsive checks
+        working-directory: tests/browser
+        run: |
+          npm ci
+          npm audit --audit-level=high
+          npx playwright install --with-deps chromium
+          npx playwright test --project=chromium
+      - name: License and privacy gate
+        shell: pwsh
+        run: ./deploy/scripts/check-supply-chain.ps1 -RequireTracked
+      - name: Create synthetic local credentials and start stack
+        shell: pwsh
+        run: |
+          ./deploy/scripts/new-local-config.ps1 -EnableSyntheticDispatch
+          docker compose --env-file deploy/.env -f deploy/compose.yaml config --quiet
+          docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $deadline=[DateTime]::UtcNow.AddMinutes(4)
+          do {
+            try {
+              if ((Invoke-WebRequest http://localhost:5080/health/ready -TimeoutSec 3).StatusCode -eq 200) { exit 0 }
+            } catch {}
+            Start-Sleep -Seconds 2
+          } while ([DateTime]::UtcNow -lt $deadline)
+          throw 'The isolated synthetic API did not become ready.'
+      - name: Real local browser authentication and stack smoke
+        working-directory: tests/browser
+        env:
+          COAEQUO_STACK_URL: http://localhost:5080
+        run: npx playwright test --project=chromium-stack
+      - name: Restricted SBOM artifacts
+        shell: bash
+        run: |
+          mkdir -p artifacts/sbom
+          dotnet tool install CycloneDX --tool-path artifacts/tools --version 6.3.2
+          artifacts/tools/dotnet-CycloneDX Coaequo.slnx --output artifacts/sbom --output-format Json --filename dotnet.cdx.json
+          npm --prefix web sbom --sbom-format=cyclonedx > artifacts/sbom/web.cdx.json
+      - name: Upload only SBOMs
+        uses: actions/upload-artifact@v4
+        with:
+          name: coaequo-s01-sbom
+          path: artifacts/sbom/*.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Stop synthetic stack
+        if: always()
+        run: |
+          if test -f deploy/.env; then
+            docker compose --env-file deploy/.env -f deploy/compose.yaml down
+          fi

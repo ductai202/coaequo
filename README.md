@@ -4,7 +4,7 @@
 
 Coaequo is designed to help teams move data between learning and training management platforms, resolve ambiguous records, and verify what arrived at the destination. Instead of relying on one-off scripts and spreadsheets, it brings mapping, evidence, approvals, execution, and reconciliation into a single reviewable workflow.
 
-> **Project status - Phase 1.4 complete (2026-12-30).** The owner approved the 21-screen design family and this documentation milestone. Phase 1.5 planning completed on 2026-12-30: the owner approved publication of the ten vertical-slice plans as the implementation planning baseline. Slice 1 is next, gated by explicit execution authorization and the relevant decisions; all planned checks remain NOT RUN. The repository contains a solution scaffold and design documentation, not a runnable application. The features and infrastructure below are planned. The reference scenario uses synthetic data and a simulated target; no production deployment, benchmark results, or real customer data are claimed.
+> **Project status:** Phase 1.4 design and Phase 1.5 planning are approved. Slice 1 implements the local, synthetic CSV learner path with no AI calls: import and profile, deterministic mapping, plan validation, independent approval, durable execution, and reconciliation. Local synthetic verification includes full 10,000-row and 100,000-row migration accounting: 96,954 eligible 100k rows applied and matched, 3,046 held by rules, zero missing, changed, duplicate or unknown outcomes. The 100k run recovered from expiry after 62,369 writes via independently renewed approval, preserving historical provenance; the original execution/reconciliation report and a separate read-only trace verification together establish the result. Latest local gates: 82 native tests, 30 controlled Playwright browser tests and 6 Vitest tests. Remote CI acceptance remains open; no production deployment, customer data, or production SLA is claimed. See the [Slice 1 evidence and remaining gates](docs/runbooks/slice1-verification.md).
 
 ## What Coaequo is designed to do
 
@@ -18,9 +18,9 @@ Coaequo is designed to help teams move data between learning and training manage
 | Reconcile and audit | Compare record identities, field values, and references; trace each changed value back to its source, rule, and approval. |
 | Supervise the platform | Inspect tenant, account, job and health metadata across workspaces; manage scoped provider policies and audited lifecycle actions without exposing learner data or credentials. |
 
-The initial scenario covers learners, courses, enrollments, and learning progress migrating from legacy LMS/TMS platforms to a simulated destination. The workbench is intended for data engineers, stewards, approvers, operators, auditors, and tenant/platform administrators, with accessible English and Vietnamese interfaces. The 21-screen design family was approved as a design baseline on 2026-12-30; implementation, verification and final tuning remain ahead.
+Slice 1 is learners only, against a simulated target. Courses, enrollments, learning progress and provider controls belong to later slices. The approved design covers 21 screens; Slice 1 implements the relevant learner and platform views in English and Vietnamese.
 
-The architecture review approved design corrections, not implementation: cross-plan target-effect arbitration, explicit target namespaces, tenant-fair work admission, broker-degraded PG recovery, least-privilege scoped discovery, and a backup/PITR recovery quarantine before any real pilot. [Production safety contract](docs/production-safety-contract.md) defines the invariants and evidence; all tests/benchmarks remain NOT RUN.
+The architecture review approved design corrections, not implementation: cross-plan target-effect arbitration, explicit target namespaces, tenant-fair work admission, broker-degraded PG recovery, least-privilege scoped discovery, and a backup/PITR recovery quarantine before any real pilot. [Production safety contract](docs/production-safety-contract.md) defines the invariants and the evidence each release must provide; the [local verification record](docs/runbooks/slice1-verification.md) separates checks that ran from those still open.
 
 ## Workflow
 
@@ -78,7 +78,7 @@ Development is organized into testable vertical slices, with the durable migrati
 | Operational hardening (9) | Release gates, deployment, platform health dashboards, recovery drills and measured scale tests. |
 | Optional (10) | Incremental synchronization. |
 
-Quality gates are part of each slice: deterministic CI and replay without paid model calls, fault injection, security boundaries, and portable evaluation cases with expected outcomes and explicit rules. Live AI evaluation and scale measurements will be reported only when performed. See [roadmap](docs/roadmap.md), [evaluation design](docs/evaluation.md), and the [failure catalogue](docs/migration-execution.md#failure-catalogue).
+Quality gates are part of each slice: locked dependencies, deterministic tests without paid model calls, fault injection, security boundaries, and portable evaluation cases with expected outcomes and explicit rules. Slice 1 CI configuration and local component checks do not by themselves prove remote CI or end-to-end scale. See [roadmap](docs/roadmap.md), [evaluation design](docs/evaluation.md), and the [failure catalogue](docs/migration-execution.md#failure-catalogue).
 
 ## Repository layout
 
@@ -94,7 +94,15 @@ Quality gates are part of each slice: deterministic CI and replay without paid m
 
 ## Getting started
 
-The current solution scaffold targets **.NET 10 SDK** (see `global.json`). A runnable first slice will introduce Docker-based dependencies and an Angular toolchain, with versioned setup and test commands as they become available. No API keys, migrations, or start commands are needed at this design stage; there is no executable application yet.
+Run the synthetic stack with Docker and PowerShell. Startup uses local, generated Dex credentials and no provider key.
+
+```powershell
+# Run the first line once to generate a new local synthetic environment.
+pwsh ./deploy/scripts/new-local-config.ps1 -EnableSyntheticDispatch
+docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --build
+```
+
+Open the local workbench at [http://localhost:5080](http://localhost:5080). Keep generated credentials in the ignored local configuration; never commit or share that file. Without the opt-in dispatch switch, the synthetic worker will not send learner writes. See the [local development runbook](docs/runbooks/local-development.md) for setup, safe shutdown, and test commands.
 
 ## Design documentation
 

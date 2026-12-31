@@ -1,0 +1,42 @@
+
+<div class="stage">
+  <section class="panel stack">
+    <div class="split"><h2>{{ i18n.t('members') }}</h2><button type="button" (click)="refresh()">{{ i18n.t('refresh') }}</button></div>
+    <cq-feedback [working]="members.loading()" [error]="members.error()" [empty]="members.data()?.items?.length === 0" emptyMessage="noMembers" />
+    @if (members.data(); as data) {
+      @if (data.items.length) {
+        <cq-table [label]="i18n.t('members')"><table>
+          <thead><tr><th scope="col">{{ i18n.t('name') }}</th><th scope="col">{{ i18n.t('roles') }}</th><th scope="col">{{ i18n.t('status') }}</th><th scope="col">{{ i18n.t('actions') }}</th></tr></thead>
+          <tbody>@for (member of data.items; track member.id) {
+            <tr><th scope="row">{{ member.displayName }}</th><td>{{ member.roles.map(i18n.label, i18n).join(', ') }}</td>
+              <td><cq-badge [value]="member.enabled ? 'Enabled' : 'Disabled'" /></td><td>
+                @if (canChange(member)) { <button type="button" (click)="select(member)">{{ i18n.t('changeRoles') }}</button> }
+                @else { <span class="muted">{{ i18n.t('readOnly') }}</span> }
+              </td></tr>
+          }</tbody>
+        </table></cq-table>
+      }
+      @if (data.nextCursor) { <div class="actions"><button type="button" [disabled]="members.loading()" (click)="more()">{{ i18n.t('loadMore') }}</button></div> }
+    }
+  </section>
+  <cq-feedback [command]="true" [working]="command.busy()" [error]="command.error()" [saved]="command.saved()" />
+  @if (selected(); as member) {
+    <section class="panel stack">
+      <h2>{{ i18n.t('changeRoles') }}: {{ member.displayName }}</h2>
+      <p class="notice warn">{{ i18n.t('membersIntro') }}</p>
+      <form class="stack" (ngSubmit)="save(member)">
+        <fieldset><legend>{{ i18n.t('roles') }}</legend>
+          @for (role of member.assignableRoles; track role) {
+            <label class="checkbox"><input type="checkbox" [checked]="roles().has(role)" (change)="toggle(role, $event)">{{ i18n.label(role) }}</label>
+          }
+        </fieldset>
+        <label class="checkbox"><input type="checkbox" name="enabled" [(ngModel)]="enabled">{{ i18n.label('enabled') }}</label>
+        <label class="form-field">{{ i18n.t('reason') }}<textarea name="reason" [(ngModel)]="reason" required maxlength="500"></textarea></label>
+        <div class="actions">
+          <button type="button" [disabled]="command.busy()" (click)="selected.set(null)">{{ i18n.t('cancel') }}</button>
+          <button type="submit" class="primary" [disabled]="command.busy() || !reason.trim()">{{ i18n.t('changeRoles') }}</button>
+        </div>
+      </form>
+    </section>
+  }
+</div>

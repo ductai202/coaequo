@@ -1,0 +1,20 @@
+# Only files needed for the current container build enter the Docker build context.
+**
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!src/
+!src/Coaequo.Modules/
+!src/Coaequo.Modules/**
+!src/Coaequo.Api/
+!src/Coaequo.Api/**
+!web/
+!web/**
+web/node_modules/
+web/.angular/
+web/dist/
+**/bin/
+**/obj/
+**/.env*
+**/*.pfx
+**/*.user

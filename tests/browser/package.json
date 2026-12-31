@@ -1,0 +1,14 @@
+{
+  "name": "coaequo-browser-tests",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test": "playwright test",
+    "test:ui": "playwright test --project=chromium",
+    "test:stack": "playwright test --project=chromium-stack"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.10.9"
+  }
+}

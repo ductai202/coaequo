@@ -1,0 +1,13 @@
+# Only files needed for the current container build enter the Docker build context.
+**
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!src/
+!src/Coaequo.TargetSimulator/
+!src/Coaequo.TargetSimulator/**
+**/bin/
+**/obj/
+**/.env*
+**/*.pfx
+**/*.user

@@ -1,0 +1,211 @@
+# Local-only synthetic developer stack. Public ingress, real data and production credentials are forbidden.
+name: coaequo-local
+
+x-api-build: &api-build
+  context: ..
+  dockerfile: deploy/docker/api.Dockerfile
+
+x-runtime-env: &runtime-env
+  ASPNETCORE_ENVIRONMENT: Development
+  ConnectionStrings__App: "Host=postgres;Port=5432;Database=coaequo;Username=coaequo_app;Password=${COAEQUO_APP_PASSWORD:?Generate deploy/.env with deploy/scripts/new-local-config.ps1};Maximum Pool Size=8;Timeout=3;Command Timeout=10"
+  ConnectionStrings__Identity: "Host=postgres;Port=5432;Database=coaequo;Username=coaequo_identity;Password=${COAEQUO_IDENTITY_PASSWORD:?Generate deploy/.env with deploy/scripts/new-local-config.ps1};Maximum Pool Size=4;Timeout=3;Command Timeout=10"
+  ConnectionStrings__Cap: "Host=postgres;Port=5432;Database=coaequo;Username=coaequo_cap;Password=${COAEQUO_CAP_PASSWORD:?Generate deploy/.env with deploy/scripts/new-local-config.ps1};Maximum Pool Size=3;Timeout=3;Command Timeout=10"
+  Coaequo__Cap__HostName: broker
+  Coaequo__Cap__Port: "5672"
+  Coaequo__Cap__UserName: coaequo
+  Coaequo__Cap__Password: "${COAEQUO_BROKER_PASSWORD:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+  Coaequo__S3__Endpoint: http://object-store:8333
+  Coaequo__S3__Bucket: coaequo-raw
+  Coaequo__S3__AccessKey: "${COAEQUO_S3_ACCESS_KEY:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+  Coaequo__S3__SecretKey: "${COAEQUO_S3_SECRET_KEY:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+  Coaequo__S3__Region: us-east-1
+  Coaequo__S3__AllowHttp: "true"
+  Coaequo__Targets__BaseAddress: http://target:5081
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000001__primary__Route: "a-primary"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000001__primary__AccessToken: "${COAEQUO_TARGET_A_PRIMARY:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000001__primary__CanonicalNamespaceId: "b0000000-0000-4000-8000-000000000001"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000001__secondary__Route: "a-secondary"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000001__secondary__AccessToken: "${COAEQUO_TARGET_A_SECONDARY:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000001__secondary__CanonicalNamespaceId: "b0000000-0000-4000-8000-000000000002"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000001__nonidempotent__Route: "a-nonidempotent"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000001__nonidempotent__AccessToken: "${COAEQUO_TARGET_A_NONIDEMPOTENT:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000001__nonidempotent__CanonicalNamespaceId: "b0000000-0000-4000-8000-000000000003"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000002__primary__Route: "b-primary"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000002__primary__AccessToken: "${COAEQUO_TARGET_B_PRIMARY:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000002__primary__CanonicalNamespaceId: "b0000000-0000-4000-8000-000000000004"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000002__secondary__Route: "b-secondary"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000002__secondary__AccessToken: "${COAEQUO_TARGET_B_SECONDARY:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000002__secondary__CanonicalNamespaceId: "b0000000-0000-4000-8000-000000000005"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000002__nonidempotent__Route: "b-nonidempotent"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000002__nonidempotent__AccessToken: "${COAEQUO_TARGET_B_NONIDEMPOTENT:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+  Coaequo__Targets__Tenants__10000000-0000-4000-8000-000000000002__nonidempotent__CanonicalNamespaceId: "b0000000-0000-4000-8000-000000000006"
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: coaequo
+      POSTGRES_USER: coaequo_migrator
+      POSTGRES_PASSWORD: "${COAEQUO_POSTGRES_PASSWORD:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+    command: ["postgres", "-c", "max_connections=120"]
+    volumes:
+      - app-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "coaequo_migrator", "-d", "coaequo"]
+      interval: 3s
+      timeout: 2s
+      retries: 15
+
+  broker:
+    image: rabbitmq:4.3.9-alpine
+    hostname: coaequo-broker
+    environment:
+      RABBITMQ_DEFAULT_USER: coaequo
+      RABBITMQ_DEFAULT_PASS: "${COAEQUO_BROKER_PASSWORD:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+    volumes:
+      - broker-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "su-exec", "rabbitmq", "rabbitmq-diagnostics", "-q", "ping"]
+      start_period: 15s
+      interval: 5s
+      timeout: 5s
+      retries: 18
+
+  object-store:
+    image: chrislusf/seaweedfs:4.59
+    command: ["mini", "-dir=/data", "-bucket=coaequo-raw", "-s3.config=/etc/seaweedfs/coaequo-s3.json", "-mq.broker=false"]
+    volumes:
+      - object-data:/data
+      - type: bind
+        source: ./.env.s3.json
+        target: /etc/seaweedfs/coaequo-s3.json
+        read_only: true
+        bind:
+          create_host_path: false
+
+  dex:
+    image: dexidp/dex:v2.46.1
+    command: ["dex", "serve", "/etc/dex/coaequo.json"]
+    environment:
+      COAEQUO_DEX_CLIENT_SECRET: "${COAEQUO_DEX_CLIENT_SECRET:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+    ports:
+      - "127.0.0.1:5556:5556"
+    volumes:
+      - type: bind
+        source: ./.env.dex.json
+        target: /etc/dex/coaequo.json
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:5556/dex/.well-known/openid-configuration"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  target-db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: coaequo_target
+      POSTGRES_USER: coaequo_target
+      POSTGRES_PASSWORD: "${COAEQUO_TARGET_DB_PASSWORD:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+    networks: [target-data]
+    volumes:
+      - target-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "coaequo_target", "-d", "coaequo_target"]
+      interval: 3s
+      timeout: 2s
+      retries: 15
+
+  target:
+    build:
+      context: ..
+      dockerfile: deploy/docker/target.Dockerfile
+    image: coaequo-target:s01-local
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      TargetSimulator__ConnectionString: "Host=target-db;Port=5432;Database=coaequo_target;Username=coaequo_target;Password=${COAEQUO_TARGET_DB_PASSWORD:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+      TargetSimulator__EnableFaultControls: "${COAEQUO_ENABLE_FAULT_CONTROLS:-false}"
+      TargetSimulator__FaultControlToken: "${COAEQUO_TARGET_FAULT_TOKEN:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+      TargetSimulator__Namespaces__a-primary__AccessToken: "${COAEQUO_TARGET_A_PRIMARY:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+      TargetSimulator__Namespaces__a-primary__PhysicalNamespaceId: "b0000000-0000-4000-8000-000000000001"
+      TargetSimulator__Namespaces__a-secondary__AccessToken: "${COAEQUO_TARGET_A_SECONDARY:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+      TargetSimulator__Namespaces__a-secondary__PhysicalNamespaceId: "b0000000-0000-4000-8000-000000000002"
+      TargetSimulator__Namespaces__a-nonidempotent__AccessToken: "${COAEQUO_TARGET_A_NONIDEMPOTENT:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+      TargetSimulator__Namespaces__a-nonidempotent__PhysicalNamespaceId: "b0000000-0000-4000-8000-000000000003"
+      TargetSimulator__Namespaces__a-nonidempotent__Mode: NonIdempotent
+      TargetSimulator__Namespaces__b-primary__AccessToken: "${COAEQUO_TARGET_B_PRIMARY:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+      TargetSimulator__Namespaces__b-primary__PhysicalNamespaceId: "b0000000-0000-4000-8000-000000000004"
+      TargetSimulator__Namespaces__b-secondary__AccessToken: "${COAEQUO_TARGET_B_SECONDARY:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+      TargetSimulator__Namespaces__b-secondary__PhysicalNamespaceId: "b0000000-0000-4000-8000-000000000005"
+      TargetSimulator__Namespaces__b-nonidempotent__AccessToken: "${COAEQUO_TARGET_B_NONIDEMPOTENT:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+      TargetSimulator__Namespaces__b-nonidempotent__PhysicalNamespaceId: "b0000000-0000-4000-8000-000000000006"
+      TargetSimulator__Namespaces__b-nonidempotent__Mode: NonIdempotent
+    networks: [default, target-data]
+    depends_on:
+      target-db:
+        condition: service_healthy
+
+  migrate:
+    image: coaequo-api:s01-local
+    pull_policy: never
+    command: ["--migrate", "--seed-synthetic"]
+    restart: "no"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Migrator: "Host=postgres;Port=5432;Database=coaequo;Username=coaequo_migrator;Password=${COAEQUO_POSTGRES_PASSWORD:?Generate deploy/.env with deploy/scripts/new-local-config.ps1};Maximum Pool Size=2;Timeout=3;Command Timeout=10"
+      Coaequo__Oidc__Authority: http://localhost:5556/dex
+      Coaequo__Bootstrap__AppPassword: "${COAEQUO_APP_PASSWORD:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+      Coaequo__Bootstrap__IdentityPassword: "${COAEQUO_IDENTITY_PASSWORD:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+      Coaequo__Bootstrap__PlatformPassword: "${COAEQUO_PLATFORM_PASSWORD:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+      Coaequo__Bootstrap__DiscoveryPassword: "${COAEQUO_DISCOVERY_PASSWORD:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+      Coaequo__Bootstrap__CapPassword: "${COAEQUO_CAP_PASSWORD:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: *api-build
+    image: coaequo-api:s01-local
+    environment:
+      <<: *runtime-env
+      Coaequo__Execution__DispatchEnabled: "${COAEQUO_ENABLE_SYNTHETIC_DISPATCH:-false}"
+      # Keep OAuth code/state out of default ASP.NET URL logs.
+      Logging__LogLevel__Microsoft.AspNetCore.Hosting.Diagnostics: Warning
+      ConnectionStrings__Platform: "Host=postgres;Port=5432;Database=coaequo;Username=coaequo_platform;Password=${COAEQUO_PLATFORM_PASSWORD:?Generate deploy/.env with deploy/scripts/new-local-config.ps1};Maximum Pool Size=4;Timeout=3;Command Timeout=10"
+      Coaequo__Oidc__Authority: http://localhost:5556/dex
+      Coaequo__Oidc__BackchannelAddress: http://dex:5556/dex
+      Coaequo__Oidc__AllowHttp: "true"
+      Coaequo__Oidc__ClientId: coaequo
+      Coaequo__Oidc__ClientSecret: "${COAEQUO_DEX_CLIENT_SECRET:?Generate deploy/.env with deploy/scripts/new-local-config.ps1}"
+    ports:
+      - "127.0.0.1:5080:5080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      dex:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/docker/worker.Dockerfile
+    image: coaequo-worker:s01-local
+    environment:
+      <<: *runtime-env
+      ConnectionStrings__Discovery: "Host=postgres;Port=5432;Database=coaequo;Username=coaequo_discovery;Password=${COAEQUO_DISCOVERY_PASSWORD:?Generate deploy/.env with deploy/scripts/new-local-config.ps1};Maximum Pool Size=4;Timeout=3;Command Timeout=10"
+      Coaequo__Execution__DispatchEnabled: "${COAEQUO_ENABLE_SYNTHETIC_DISPATCH:-false}"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  app-data:
+  broker-data:
+  object-data:
+  target-data:
+
+networks:
+  target-data:
+    internal: true

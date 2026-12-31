@@ -1,0 +1,106 @@
+
+<div class="stage">
+  <div class="actions">
+    @if (id()) { <a class="button" routerLink="/plans">{{ i18n.t('plans') }}</a> }
+    <button type="button" (click)="refresh()">{{ i18n.t('refresh') }}</button>
+  </div>
+  <cq-feedback [command]="true" [working]="command.busy()" [error]="command.error()" [saved]="command.saved()" />
+  @if (!id()) {
+    <section class="panel stack">
+      <h2>{{ i18n.t('plans') }}</h2>
+      <cq-feedback [working]="plans.loading()" [error]="plans.error()" [empty]="plans.data()?.items?.length === 0" emptyMessage="noPlans" />
+      @if (plans.data(); as data) {
+        @if (data.items.length) {
+          <cq-table [label]="i18n.t('plans')"><table>
+            <thead><tr><th scope="col">{{ i18n.t('plan') }}</th><th scope="col">{{ i18n.t('status') }}</th><th scope="col">{{ i18n.t('records') }}</th></tr></thead>
+            <tbody>@for (item of data.items; track item.id) {
+              <tr><th scope="row"><a [routerLink]="['/plans', item.id]"><code>{{ item.id }}</code></a></th>
+                <td><cq-badge [value]="item.state" /></td><td>{{ i18n.number(item.total) }}</td></tr>
+            }</tbody>
+          </table></cq-table>
+        }
+        @if (data.nextCursor) { <div class="actions"><button type="button" [disabled]="plans.loading()" (click)="more('plans')">{{ i18n.t('loadMore') }}</button></div> }
+      }
+    </section>
+    @if (canCreate()) {
+      <section class="panel stack">
+        <h2>{{ i18n.t('newPlan') }}</h2>
+        <cq-feedback [working]="mappings.loading() || connections.loading()" [error]="mappings.error() ?? connections.error() ?? preferredMapping.error()" />
+        <form class="stack" (ngSubmit)="create()">
+          <div class="form-grid">
+            <label class="form-field">{{ i18n.t('mappingVersion') }}
+              <select name="mappingId" [(ngModel)]="mappingId" required><option value="">{{ i18n.t('choose') }}</option>
+                @for (map of mappingChoices(); track map.id) { <option [value]="map.id">{{ map.name }} (v{{ map.publishedVersion }})</option> }
+              </select>
+            </label>
+            <label class="form-field">{{ i18n.t('destination') }}
+              <select name="connectionId" [(ngModel)]="connectionId" required><option value="">{{ i18n.t('choose') }}</option>
+                @for (connection of connections.data()?.items ?? []; track connection.id) {
+                  @if (connection.kind === 'LearnerSimulator') { <option [value]="connection.id">{{ connection.name }}</option> }
+                }
+              </select>
+            </label>
+          </div>
+          <div class="actions">
+            <button type="submit" class="primary" [disabled]="!mappingId || !connectionId || command.busy()">{{ i18n.t('newPlan') }}</button>
+            @if (mappings.data()?.nextCursor) { <button type="button" [disabled]="mappings.loading()" (click)="more('mappings')">{{ i18n.t('loadMore') }}: {{ i18n.t('mapping') }}</button> }
+            @if (connections.data()?.nextCursor) { <button type="button" [disabled]="connections.loading()" (click)="more('connections')">{{ i18n.t('loadMore') }}: {{ i18n.t('connections') }}</button> }
+          </div>
+        </form>
+      </section>
+    }
+  } @else {
+    <cq-feedback [working]="plan.loading()" [error]="plan.error()" />
+    @if (plan.data(); as item) {
+      <section class="panel stack">
+        <div class="split"><h2>{{ i18n.t('approvedScope') }}</h2><cq-badge [value]="item.state" /></div>
+        <dl class="fact-grid">
+          <div><dt>{{ i18n.t('id') }}</dt><dd><code>{{ item.id }}</code></dd></div>
+          <div><dt>{{ i18n.t('snapshot') }}</dt><dd><a [routerLink]="['/snapshots', item.snapshotId, 'profile']"><code>{{ item.snapshotId }}</code></a></dd></div>
+          <div><dt>{{ i18n.t('mappingVersion') }}</dt><dd><a [routerLink]="['/mappings', item.mappingId]">v{{ item.mappingVersion }}</a></dd></div>
+          <div><dt>{{ i18n.t('destination') }}</dt><dd><code>{{ item.targetConnectionId }}</code></dd></div>
+          <div><dt>{{ i18n.t('policy') }}</dt><dd>{{ item.policyVersion ?? '—' }}</dd></div>
+          <div><dt>{{ i18n.t('fingerprint') }}</dt><dd><code>{{ item.contentHash || '—' }}</code></dd></div>
+        </dl>
+      </section>
+      <section class="panel stack">
+        <h2>{{ i18n.t('impact') }}</h2>
+        <dl class="fact-grid">
+          <div><dt>{{ i18n.t('records') }}</dt><dd class="metric">{{ i18n.number(item.total) }}</dd></div>
+          <div><dt>{{ i18n.t('rowsAccepted') }}</dt><dd class="metric">{{ i18n.number(item.eligible) }}</dd></div>
+          <div><dt>{{ i18n.t('excluded') }}</dt><dd class="metric">{{ i18n.number(item.held) }}</dd></div>
+          <div><dt>{{ i18n.label('unchanged') }}</dt><dd class="metric">{{ i18n.number(item.unchanged) }}</dd></div>
+        </dl>
+        @if (item.held > 0 || item.checks?.length) {
+          <div class="notice warn">
+            <strong>{{ i18n.t('planBlockers') }}</strong>
+            @if (item.heldReasons?.length) {
+              <ul>@for (reason of item.heldReasons; track reason.code) { <li>{{ i18n.label(reason.code) }}: {{ i18n.number(reason.count) }}</li> }</ul>
+            }
+            @for (check of item.checks ?? []; track check.code) {
+              @if (!check.passed) { <p>{{ i18n.label(check.code) }}</p> }
+            }
+          </div>
+        }
+        @if (item.checks?.length) {
+          <details><summary>{{ i18n.t('checks') }}</summary><ul>
+            @for (check of item.checks ?? []; track check.code) {
+              @if (check.passed) { <li>{{ i18n.label(check.code) }}</li> }
+            }
+          </ul></details>
+        }
+      </section>
+      @if (item.state === 'Paused') {
+        <p class="notice warn" role="status">{{ i18n.t('pausedRenewalNotice') }}</p>
+      }
+      <div class="actions">
+        @if (allowed(item, 'validate')) { <button type="button" class="primary" [disabled]="command.busy()" (click)="validate(item)">{{ i18n.t('validatePlan') }}</button> }
+        @if (item.contentHash && allowed(item, 'approval-requests')) {
+          <cq-action-dialog [label]="item.state === 'Paused' ? 'requestRenewal' : 'requestApproval'" [help]="item.state === 'Paused' ? 'renewalIntro' : 'approvalIntro'" intent="primary" [busy]="command.busy()" (accepted)="requestApproval(item, $event)" />
+        }
+        @if (item.approvalId) { <a class="button" [routerLink]="['/approvals', item.approvalId]">{{ i18n.t('approvalReceipt') }}</a> }
+        @if (item.contentHash && item.state !== 'Draft') { <a class="button" [routerLink]="['/plans', item.id, 'run']">{{ i18n.t('openRun') }}</a> }
+      </div>
+    }
+  }
+</div>

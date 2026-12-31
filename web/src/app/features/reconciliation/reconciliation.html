@@ -1,0 +1,58 @@
+
+<div class="stage">
+  <div class="actions">
+    <a class="button" [routerLink]="['/plans', id(), 'run']">{{ i18n.t('run') }}</a>
+    <button type="button" (click)="refresh()">{{ i18n.t('refresh') }}</button>
+  </div>
+  <cq-feedback [working]="rec.loading() || plan.loading()" [error]="rec.error() ?? plan.error()" />
+  @if (plan.data(); as scoped) {
+    @if (canReconcile(scoped)) {
+      <div class="actions"><cq-action-dialog label="runReconciliation" help="reconcileIntro" [busy]="command.busy()" (accepted)="reconcile(scoped, $event)" /></div>
+    }
+  }
+  <cq-feedback [command]="true" [working]="command.busy()" [error]="command.error()" [saved]="command.saved()" />
+  @if (rec.data(); as data) {
+    @if (data.unknown > 0) { <p class="notice warn">{{ i18n.t('unknownWarning') }}</p> }
+    <section class="panel stack">
+      <div class="split"><h2>{{ i18n.t('rowAccounting') }}</h2><cq-badge [value]="data.state" /></div>
+      <dl class="fact-grid">
+        <div><dt>{{ i18n.t('records') }}</dt><dd class="metric">{{ i18n.number(data.total) }}</dd></div>
+        <div><dt>{{ i18n.language() === 'vi' ? 'Khớp bản ghi' : 'Matched' }}</dt><dd class="metric">{{ i18n.number(data.matched) }}</dd></div>
+        <div><dt>{{ i18n.label('missing') }}</dt><dd>{{ i18n.number(data.missing) }}</dd></div>
+        <div><dt>{{ i18n.label('changed') }}</dt><dd>{{ i18n.number(data.changed) }}</dd></div>
+        <div><dt>{{ i18n.label('duplicate') }}</dt><dd>{{ i18n.number(data.duplicates) }}</dd></div>
+        <div><dt>{{ i18n.t('unknown') }}</dt><dd>{{ i18n.number(data.unknown) }}</dd></div>
+        <div><dt>{{ i18n.t('held') }}</dt><dd>{{ i18n.number(data.held) }}</dd></div>
+      </dl>
+    </section>
+    <section class="panel stack">
+      <h2>{{ i18n.t('mismatches') }}</h2>
+      <cq-feedback [error]="rows.error()" [working]="rows.loading()" [empty]="rows.data()?.items?.length === 0" />
+      @if (rows.data(); as page) {
+        @if (page.items.length) {
+          <cq-table [label]="i18n.t('mismatches')"><table>
+            <thead><tr><th scope="col">{{ i18n.t('traceSource') }}</th><th scope="col">{{ i18n.t('destination') }}</th><th scope="col">{{ i18n.t('status') }}</th><th scope="col">{{ i18n.t('evidence') }}</th><th scope="col">{{ i18n.t('actions') }}</th></tr></thead>
+            <tbody>@for (item of page.items; track item.itemId ?? $index) {
+              <tr><th scope="row">{{ i18n.number(item.sourceRow) }}</th><td><code>{{ item.targetId ?? '—' }}</code></td>
+                <td><cq-badge [value]="item.state" /></td><td>{{ i18n.label(item.reason) }} @if (item.reason && i18n.label(item.reason) !== item.reason) { <br><code>{{ item.reason }}</code> }</td>
+                <td>
+                  @if ((item.targetConnectionId || plan.data()?.targetConnectionId) && item.targetId) {
+                    <a [routerLink]="['/trace', item.targetConnectionId || plan.data()?.targetConnectionId, item.targetId, item.fieldId || 'employeeNumber']">{{ i18n.t('traceEntry') }}</a>
+                  }
+                  @if (item.itemId; as itemId) { @if (canSelect(data, item)) {
+                    <label class="checkbox"><input type="checkbox" [checked]="selection().has(itemId)" (change)="select(item, $event)">{{ i18n.t('childDraft') }}</label>
+                  } }
+                </td>
+              </tr>
+            }</tbody>
+          </table></cq-table>
+        }
+        @if (page.nextCursor) { <div class="actions"><button type="button" [disabled]="rows.loading()" (click)="more()">{{ i18n.t('loadMore') }}</button></div> }
+      }
+    </section>
+    @if (selection().size) {
+      <div class="notice warn">{{ i18n.t('childDraftHelp') }}</div>
+      <div class="actions"><cq-action-dialog label="childDraft" help="childDraftHelp" [busy]="command.busy()" (accepted)="child(data, $event)" /></div>
+    }
+  }
+</div>

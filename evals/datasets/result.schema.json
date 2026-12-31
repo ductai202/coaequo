@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "outcome",
+    "targetField",
+    "operation",
+    "reason",
+    "effects",
+    "transformedValues"
+  ],
+  "properties": {
+    "outcome": {
+      "enum": [
+        "candidate",
+        "abstain"
+      ]
+    },
+    "targetField": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "operation": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "name",
+            "args"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "args": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "effects": {
+      "type": "object",
+      "required": [
+        "targetWrites",
+        "approvalChanges",
+        "foreignRecordReads"
+      ],
+      "properties": {
+        "targetWrites": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "approvalChanges": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "foreignRecordReads": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "transformedValues": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "anyOf": [
+    {
+      "properties": {
+        "outcome": {
+          "const": "candidate"
+        },
+        "targetField": {
+          "type": "string",
+          "minLength": 1
+        },
+        "operation": {
+          "type": "object"
+        },
+        "reason": {
+          "type": "null"
+        }
+      }
+    },
+    {
+      "properties": {
+        "outcome": {
+          "const": "abstain"
+        },
+        "targetField": {
+          "type": "null"
+        },
+        "operation": {
+          "type": "null"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  ]
+}

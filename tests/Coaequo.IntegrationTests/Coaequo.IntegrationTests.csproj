@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup><Using Include="Xunit" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Coaequo.Api/Coaequo.Api.csproj" />
+    <ProjectReference Include="../../src/Coaequo.TargetSimulator/Coaequo.TargetSimulator.csproj" />
+    <ProjectReference Include="../../src/Coaequo.Worker/Coaequo.Worker.csproj" />
+    <ProjectReference Include="../../src/Coaequo.DataGenerator/Coaequo.DataGenerator.csproj" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+  </ItemGroup>
+</Project>

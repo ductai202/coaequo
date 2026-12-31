@@ -1,0 +1,15 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {sha}=require('./slice1-e2e.cjs');const {fieldChecks}=require('./trace-proof.cjs');
+const plan={id:'p',snapshotId:'s',mappingId:'m',mappingVersion:3,targetConnectionId:'t',approvalId:'renewed'};
+const truth={fields:{employeeNumber:'00000001'}};const item={sourceRow:2,targetId:'target'};const sourceHash='a'.repeat(64);
+const trace={sourceRow:2,planId:'p',snapshotId:'s',mappingId:'m',mappingVersion:3,targetConnectionId:'t',targetId:'target',fieldId:'employeeNumber',attemptState:'Applied',sourceHash,expectedHash:sha(Buffer.from(JSON.stringify('00000001'))),approvalId:'historical'};
+const evaluate=(t,a)=>fieldChecks(t,plan,item,truth,'employeeNumber',a,sourceHash);
+assert(Object.values(evaluate(trace,'historical')).every(Boolean));
+assert.equal(evaluate(trace,'renewed').approval,false);
+assert.equal(evaluate({...trace,approvalId:'renewed'},'historical').approval,false);
+assert(Object.values(evaluate({...trace,approvalId:'renewed'},'renewed')).every(Boolean));
+assert.equal(evaluate({...trace,expectedHash:'b'.repeat(64)},'historical').valueHash,false);
+assert.equal(evaluate({...trace,sourceHash:'b'.repeat(64)},'historical').sourceHash,false);
+assert.equal(evaluate({...trace,mappingVersion:4},'historical').mapping,false);
+console.log('PASS trace provenance regression: historical/current approval swap, value/source/mapping mismatch denied');

@@ -1,0 +1,50 @@
+
+<div class="stage">
+  <div class="actions">
+    @if (tracePath()) { <a class="button" routerLink="/audit">{{ i18n.t('events') }}</a> }
+    <button type="button" (click)="refresh()">{{ i18n.t('refresh') }}</button>
+  </div>
+  @if (tracePath()) {
+    <cq-feedback [working]="trace.loading()" [error]="trace.error()" />
+    @if (trace.data(); as value) {
+      <section class="panel stack">
+        <div class="split"><h2>{{ i18n.t('trace') }}</h2><span class="badge">{{ i18n.t('readOnly') }}</span></div>
+        <label class="form-field">{{ i18n.t('field') }}
+          <select #fieldSelect [value]="value.fieldId" (change)="openField(value, fieldSelect.value)">
+            @for (field of traceFields; track field) { <option [value]="field" [selected]="value.fieldId === field">{{ field }}</option> }
+          </select>
+        </label>
+        <dl class="fact-grid">
+          <div><dt>{{ i18n.t('destination') }}</dt><dd><code>{{ value.targetConnectionId }} / {{ value.targetId }}</code></dd></div>
+          <div><dt>{{ i18n.t('field') }}</dt><dd><code>{{ value.fieldId }}</code></dd></div>
+          <div><dt>{{ i18n.t('traceSource') }}</dt><dd>{{ i18n.number(value.sourceRow) }}</dd></div>
+          <div><dt>{{ i18n.t('snapshot') }}</dt><dd><a [routerLink]="['/snapshots', value.snapshotId, 'profile']"><code>{{ value.snapshotId }}</code></a></dd></div>
+          <div><dt>{{ i18n.t('mappingVersion') }}</dt><dd><a [routerLink]="['/mappings', value.mappingId]"><code>{{ value.mappingId }} v{{ value.mappingVersion }}</code></a></dd></div>
+          <div><dt>{{ i18n.t('approvalReceipt') }}</dt>
+            <dd>@if (value.approvalId) { <a [routerLink]="['/approvals', value.approvalId]"><code>{{ value.approvalId }}</code></a> } @else { — }</dd>
+          </div>
+          <div><dt>{{ i18n.t('traceAttempt') }}</dt><dd>{{ i18n.label(value.attemptState) }}</dd></div>
+          <div><dt>{{ i18n.t('fingerprint') }} ({{ i18n.t('source') }})</dt><dd><code>{{ value.sourceHash || '—' }}</code></dd></div>
+          <div><dt>{{ i18n.t('fingerprint') }} ({{ i18n.t('expected') }})</dt><dd><code>{{ value.expectedHash || '—' }}</code></dd></div>
+        </dl>
+      </section>
+    }
+  } @else {
+    <section class="panel stack">
+      <div class="split"><h2>{{ i18n.t('events') }}</h2><span class="badge">{{ i18n.t('readOnly') }}</span></div>
+      <cq-feedback [working]="audit.loading()" [error]="audit.error()" [empty]="audit.data()?.items?.length === 0" emptyMessage="auditEmpty" />
+      @if (audit.data(); as data) {
+        @if (data.items.length) {
+          <cq-table [label]="i18n.t('events')"><table>
+            <thead><tr><th scope="col">{{ i18n.t('timestamp') }}</th><th scope="col">{{ i18n.t('event') }}</th><th scope="col">{{ i18n.t('actor') }}</th><th scope="col">{{ i18n.t('id') }}</th><th scope="col">{{ i18n.t('reason') }}</th></tr></thead>
+            <tbody>@for (event of data.items; track event.id) {
+              <tr><td>{{ i18n.date(event.happenedAt) }}</td><th scope="row">{{ i18n.label(event.action) }}</th>
+                <td><code>{{ event.actorId || '—' }}</code></td><td><code>{{ event.subjectId || '—' }}</code></td><td>{{ event.reason || '—' }}</td></tr>
+            }</tbody>
+          </table></cq-table>
+        }
+        @if (data.nextCursor) { <div class="actions"><button type="button" [disabled]="audit.loading()" (click)="more()">{{ i18n.t('loadMore') }}</button></div> }
+      }
+    </section>
+  }
+</div>

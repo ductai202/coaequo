@@ -1,0 +1,79 @@
+
+<div class="stage">
+  <div class="actions">
+    @if (id()) { <a class="button" routerLink="/approvals">{{ i18n.t('approvals') }}</a> }
+    <button type="button" (click)="refresh()">{{ i18n.t('refresh') }}</button>
+  </div>
+  @if (!id()) {
+    <section class="panel stack">
+      <h2>{{ i18n.t('approvals') }}</h2>
+      <cq-feedback [working]="list.loading()" [error]="list.error()" [empty]="list.data()?.items?.length === 0" emptyMessage="noApprovals" />
+      @if (list.data(); as data) {
+        @if (data.items.length) {
+          <cq-table [label]="i18n.t('approvals')"><table>
+            <thead><tr><th scope="col">{{ i18n.t('approval') }}</th><th scope="col">{{ i18n.t('approvalRequester') }}</th><th scope="col">{{ i18n.t('status') }}</th><th scope="col">{{ i18n.t('requestExpires') }}</th></tr></thead>
+            <tbody>@for (item of data.items; track item.id) {
+              <tr><th scope="row"><a [routerLink]="['/approvals', item.id]"><code>{{ item.id }}</code></a></th>
+                <td>{{ item.requesterName || item.requesterId }} @if (item.supersedesApprovalId) { <span class="muted">{{ i18n.t('approvalRenewal') }}</span> }</td><td><cq-badge [value]="item.state" /></td><td>{{ i18n.date(item.expiresAt) }}</td></tr>
+            }</tbody>
+          </table></cq-table>
+        }
+        @if (data.nextCursor) { <div class="actions"><button type="button" [disabled]="list.loading()" (click)="more()">{{ i18n.t('loadMore') }}</button></div> }
+      }
+    </section>
+  } @else {
+    <cq-feedback [working]="detail.loading()" [error]="detail.error()" />
+    <cq-feedback [command]="true" [working]="change.busy()" [error]="change.error()" [saved]="change.saved()" />
+    @if (detail.data(); as item) {
+      <p class="notice warn">{{ i18n.t('approverIndependent') }}</p>
+      <section class="panel stack">
+        <div class="split"><h2>{{ i18n.t(item.supersedesApprovalId ? 'approvalRenewal' : 'approvedScope') }}</h2><cq-badge [value]="item.state" /></div>
+        @if (item.supersedesApprovalId) {
+          <p class="notice warn">{{ i18n.t('renewalIntro') }}</p>
+          <dl class="fact-grid">
+            <div><dt>{{ i18n.t('previousApproval') }}</dt><dd><a [routerLink]="['/approvals', item.supersedesApprovalId]"><code>{{ item.supersedesApprovalId }}</code></a></dd></div>
+            <div><dt>{{ i18n.t('alreadyApplied') }}</dt><dd class="metric">{{ i18n.number(item.alreadyApplied) }}</dd></div>
+            <div><dt>{{ i18n.t('remainingPending') }}</dt><dd class="metric">{{ i18n.number(item.remainingPending) }}</dd></div>
+          </dl>
+          @if (item.state === 'Rejected' || item.state === 'Expired' || item.state === 'Stale') {
+            <p class="notice warn" role="status">{{ i18n.t('renewalNotAuthorized') }}</p>
+          }
+        }
+        <dl class="fact-grid">
+          <div><dt>{{ i18n.t('plan') }}</dt><dd><a [routerLink]="['/plans', item.planId]"><code>{{ item.planId }}</code></a></dd></div>
+          <div><dt>{{ i18n.t('approvalRequester') }}</dt><dd>{{ item.requesterName || item.requesterId }}</dd></div>
+          <div><dt>{{ i18n.t('snapshot') }}</dt><dd><code>{{ item.snapshotId ?? '—' }}</code></dd></div>
+          <div><dt>{{ i18n.t('mappingVersion') }}</dt><dd>{{ i18n.number(item.mappingVersion) }}</dd></div>
+          <div><dt>{{ i18n.t('destination') }}</dt><dd><code>{{ item.targetConnectionId ?? '—' }}</code></dd></div>
+          <div><dt>{{ i18n.t('policy') }}</dt><dd>{{ item.policyVersion ?? '—' }}</dd></div>
+          <div><dt>{{ i18n.t('fingerprint') }}</dt><dd><code>{{ item.contentHash }}</code></dd></div>
+          <div><dt>{{ i18n.t('requestExpires') }}</dt><dd>{{ i18n.date(item.expiresAt) }}</dd></div>
+          @if (item.total !== undefined) { <div><dt>{{ i18n.t('records') }}</dt><dd>{{ i18n.number(item.total) }}</dd></div> }
+          @if (item.eligible !== undefined) { <div><dt>{{ i18n.t('rowsAccepted') }}</dt><dd>{{ i18n.number(item.eligible) }}</dd></div> }
+        </dl>
+        @if (item.reason) { <p><strong>{{ i18n.t('reason') }}:</strong> {{ item.reason }}</p> }
+        <div class="notice" [class.warn]="(item.held ?? 0) > 0">
+          <strong>{{ i18n.t('excluded') }}</strong>
+          <span>{{ i18n.number(item.held) }}</span>
+        </div>
+      </section>
+      @if (item.reviewerId || item.decision || item.decisionReason) {
+        <section class="panel stack">
+          <h2>{{ i18n.t('approvalReceipt') }}</h2>
+          <dl class="fact-grid">
+            <div><dt>{{ i18n.t('reviewedBy') }}</dt><dd><code>{{ item.reviewerId ?? '—' }}</code></dd></div>
+            <div><dt>{{ i18n.t('decision') }}</dt><dd>{{ i18n.label(item.decision) }}</dd></div>
+            <div><dt>{{ i18n.t('reason') }}</dt><dd>{{ item.decisionReason ?? '—' }}</dd></div>
+          </dl>
+        </section>
+      }
+      <div class="actions">
+        @if (allowed(item, 'approve')) { <cq-action-dialog [label]="item.supersedesApprovalId ? 'approveRenewal' : 'approve'" [help]="item.supersedesApprovalId ? 'renewalIntro' : 'approverIndependent'" intent="primary" [busy]="change.busy()" (accepted)="decide(item, 'approve', $event)" /> }
+        @if (allowed(item, 'reject')) { <cq-action-dialog [label]="item.supersedesApprovalId ? 'rejectRenewal' : 'reject'" [help]="item.supersedesApprovalId ? 'renewalRejectHelp' : 'approverIndependent'" intent="danger" [busy]="change.busy()" (accepted)="decide(item, 'reject', $event)" /> }
+        @if (item.supersedesApprovalId) {
+          <a class="button" [routerLink]="['/plans', item.planId]">{{ i18n.t('returnPausedPlan') }}</a>
+        } @else if (item.state === 'Approved') { <a class="button" [routerLink]="['/plans', item.planId, 'run']">{{ i18n.t('openRun') }}</a> }
+      </div>
+    }
+  }
+</div>

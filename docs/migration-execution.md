@@ -19,7 +19,7 @@ stateDiagram-v2
     Scheduled --> Validated: approval stale
     Running --> Paused: operator, or policy changed
     Paused --> Running: resumed, approval still valid
-    Paused --> AwaitingApproval: assumptions changed
+    Paused --> Paused: expired approval renewal requested or decided
     Running --> Cancelling: cancel requested
     Paused --> Cancelling: cancel requested
     Cancelling --> Cancelled: in-flight items resolved or reported
@@ -39,8 +39,9 @@ stateDiagram-v2
 
 - Every plan needs approval in the first release. Skipping it for low-risk plans can be considered later.
 - Stale means the approval expired, or the mapping, policy, or snapshot it covered changed. A changed source record affects only its own item, which is not written.
-- If a paused plan is approved again, it continues with its remaining items. Applied items are not repeated.
-- A plan that has already written items can no longer be edited. If its new approval is rejected, it is cancelled and its written items are reported.
+- When approval expires for a settled Paused plan with remaining Pending work, a current Engineer may request renewal of the exact unchanged validated scope. Check current source, mapping, policy and physical target pins; require no Sending or Unknown work and no unresolved effects. Persist the remaining scope at request; retain the old decision and the original approval on historical writes. An independent current Approver must approve the new request, and a current Operator must explicitly resume using the fresh plan version. Request and decision leave the plan Paused; they dispatch nothing. Duplicate or stale requests/decisions are rejected. Never replace an unexpired effective approval or open request; an expired undecided renewal may be superseded. Applied items are not repeated.
+- A plan that has already written items can no longer be edited. An explicit renewal rejection vetoes the unchanged scope; it remains safely Paused, cannot be renewed or resumed, and may be explicitly cancelled with written items reported. Changed assumptions or a rejected scope require a separately validated child plan containing only authorized unresolved work, never a replacement approval on the old manifest. No approval shopping or expiry bypass.
+- Slice 1 renewal is deliberately Paused-only. A generic Parked reason can combine approval expiry with a target contract or administrative/security hold; do not clear that hold via renewal. A typed, separately authorized recovery path is required to distinguish those cases. If a strict same-key replay is refused before its own send, retain any prior unresolved effect and owner; the refusal proves only that replay was not dispatched, not that an earlier attempt cannot commit.
 - Terminal plans never reopen. A targeted retry creates a child plan containing only the unresolved items.
 - `Failed` is for conditions that stop the whole plan, such as revoked target credentials. Items already sent are still resolved; unknowns remain reported, never silently success. A terminal plan's accounting includes all planned items. Operator review/reconciliation can resolve evidence for an Unknown item without reopening the terminal plan or mutating the target; retry only via a validated child plan and safe proof.
 

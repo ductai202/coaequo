@@ -1,0 +1,134 @@
+
+<div class="stage">
+  <div class="actions">
+    @if (mappingId()) { <a routerLink="/mappings" class="button">{{ i18n.t('mapping') }}</a> }
+    <button type="button" (click)="refresh()">{{ i18n.t('refresh') }}</button>
+  </div>
+  <cq-feedback [command]="true" [working]="command.busy()" [error]="command.error()" [saved]="command.saved()" />
+  @if (!mappingId()) {
+    <section class="panel stack">
+      <h2>{{ i18n.t('mapping') }}</h2>
+      <cq-feedback [working]="mappings.loading()" [error]="mappings.error()" [empty]="mappings.data()?.items?.length === 0" emptyMessage="noMappings" />
+      @if (mappings.data()?.items; as items) {
+        <ul class="queue">@for (map of items; track map.id) {
+          <li class="split"><a [routerLink]="['/mappings', map.id]">{{ map.name }}</a><cq-badge [value]="map.status" /></li>
+        }</ul>
+      }
+      @if (mappings.data()?.nextCursor) { <div class="actions"><button type="button" (click)="more()">{{ i18n.t('loadMore') }}</button></div> }
+    </section>
+    @if (canCreate()) {
+      <section class="panel stack">
+        <h2>{{ i18n.t('newMapping') }}</h2>
+        <form class="stack" (ngSubmit)="create()">
+          <div class="form-grid">
+            <label class="form-field">{{ i18n.t('name') }}<input name="name" [(ngModel)]="name" required maxlength="120"></label>
+            <label class="form-field">{{ i18n.t('snapshot') }}<input name="snapshotId" [(ngModel)]="snapshotId" required maxlength="80"></label>
+          </div>
+          <div class="actions"><button type="submit" class="primary" [disabled]="!name.trim() || !snapshotId.trim() || command.busy()">{{ i18n.t('newMapping') }}</button></div>
+        </form>
+      </section>
+    }
+  } @else {
+    <cq-feedback [working]="mapping.loading()" [error]="mapping.error()" />
+    @if (mapping.data(); as map) {
+      <section class="panel stack">
+        <div class="split"><h2>{{ map.name }}</h2><cq-badge [value]="map.status" /></div>
+        <dl class="fact-grid">
+          <div><dt>{{ i18n.t('snapshot') }}</dt><dd><a [routerLink]="['/snapshots', map.snapshotId, 'profile']"><code>{{ map.snapshotId }}</code></a></dd></div>
+          <div><dt>{{ i18n.t('version') }}</dt><dd>{{ i18n.number(map.revision) }}</dd></div>
+          <div><dt>{{ i18n.t('policy') }}</dt><dd>{{ map.policyVersion }}</dd></div>
+          @if (map.hash) { <div><dt>{{ i18n.t('fingerprint') }}</dt><dd><code>{{ map.hash }}</code></dd></div> }
+        </dl>
+      </section>
+      <div class="queue-layout">
+        <section class="panel stack" aria-labelledby="field-queue">
+          <h2 id="field-queue">{{ i18n.t('fieldQueue') }}</h2>
+          <label class="form-field">{{ i18n.t('search') }}
+            <input type="search" name="search" [ngModel]="filter()" (ngModelChange)="filter.set($event)" maxlength="100">
+          </label>
+          <cq-feedback [empty]="fields().length === 0" emptyMessage="noFields" />
+          <ul class="queue">@for (field of fields(); track field.targetField) {
+            <li><button type="button" [attr.aria-current]="selected() === field.targetField ? 'true' : null" (click)="select(field)">
+              {{ field.targetField }} <cq-badge [value]="field.status" />
+            </button></li>
+          }</ul>
+        </section>
+        <section class="panel stack" aria-labelledby="field-inspector">
+          <h2 id="field-inspector">{{ i18n.t('fieldInspector') }}</h2>
+          @if (activeField(); as field) {
+            <div class="split"><h3><code>{{ field.targetField }}</code></h3><cq-badge [value]="field.status" /></div>
+            <dl class="fact-grid">
+              <div><dt>{{ i18n.t('type') }}</dt><dd>{{ i18n.label(field.dataType) }}</dd></div>
+              <div><dt>{{ i18n.t('required') }}</dt><dd>{{ i18n.t(field.required ? 'yes' : 'no') }}</dd></div>
+              <div><dt>{{ i18n.t('ruleOrigin') }}</dt><dd>{{ i18n.label(field.suggestion?.kind) }}</dd></div>
+              <div><dt>{{ i18n.t('sourceField') }}</dt><dd><code>{{ field.suggestion?.sourceField || '—' }}</code></dd></div>
+            </dl>
+            <div class="notice"><strong>{{ i18n.t('evidence') }}</strong>
+              @for (line of evidence(field); track $index) { <p>{{ line }}</p> }
+              @if (!evidence(field).length) { <p>{{ i18n.t('notAvailable') }}</p> }
+            </div>
+            <p class="notice warn">{{ i18n.t('mappingWarning') }}</p>
+            <div class="actions"><button type="button" [disabled]="preview.loading() && previewKey() === key(map, field)" (click)="previewField(map, field)">{{ i18n.language() === 'vi' ? 'Kiểm tra trên mẫu giới hạn' : 'Check bounded sample' }}</button></div>
+            @if (previewKey() === key(map, field)) {
+              <cq-feedback [working]="preview.loading()" [error]="preview.error()" />
+              @if (preview.data(); as sample) {
+                <section class="notice" [class.warn]="sample.held > 0" aria-live="polite">
+                  <strong>{{ i18n.language() === 'vi' ? 'Kết quả chỉ trên mẫu giới hạn' : 'Bounded sample only' }}</strong>
+                  <p>{{ i18n.t('records') }}: {{ i18n.number(sample.sampleCount) }}. {{ i18n.label('ready') }}: {{ i18n.number(sample.ready) }}. {{ i18n.t('held') }}: {{ i18n.number(sample.held) }}.</p>
+                  @if (sample.problemCounts.length) {
+                    <ul>@for (problem of sample.problemCounts; track problem.code) { <li>{{ i18n.label(problem.code) }}: {{ i18n.number(problem.count) }}</li> }</ul>
+                  }
+                </section>
+              }
+            }
+            @if (canEdit(map)) {
+              <form class="stack" (ngSubmit)="save(map, field)">
+                <label class="form-field">{{ i18n.t('decision') }}
+                  <select name="decision" [(ngModel)]="editor.decision">
+                    <option value="Accept" [disabled]="!field.suggestion?.pipeline?.length">{{ i18n.language() === 'vi' ? 'Chấp nhận gợi ý' : 'Accept suggestion' }}</option>
+                    <option value="Change">{{ i18n.language() === 'vi' ? 'Chọn ánh xạ khác' : 'Choose another mapping' }}</option>
+                    <option value="Reject">{{ i18n.language() === 'vi' ? 'Từ chối' : 'Reject' }}</option>
+                    <option value="Defer">{{ i18n.language() === 'vi' ? 'Xem sau' : 'Defer' }}</option>
+                  </select>
+                </label>
+                @if (editor.decision === 'Change') {
+                  <div class="form-grid">
+                    <label class="form-field">{{ i18n.t('sourceField') }}
+                      <select name="source" [(ngModel)]="editor.source" required><option value="">{{ i18n.t('choose') }}</option>
+                        @for (source of map.sourceFields; track source.ordinal) { <option [value]="source.name">{{ source.name }}</option> }
+                      </select>
+                    </label>
+                    <label class="checkbox"><input type="checkbox" name="trim" [(ngModel)]="editor.trim">{{ i18n.language() === 'vi' ? 'Xóa khoảng trắng ở hai đầu' : 'Trim surrounding spaces' }}</label>
+                    @if (editorKind(field) === 'date') {
+                      <label class="form-field">{{ i18n.language() === 'vi' ? 'Định dạng ngày nguồn' : 'Source date format' }}
+                        <select name="dateFormat" [(ngModel)]="editor.dateFormat" required><option value="">{{ i18n.t('choose') }}</option>
+                          @for (format of ['yyyy-MM-dd', 'dd/MM/yyyy', 'MM/dd/yyyy', 'yyyyMMdd']; track format) { <option [value]="format">{{ format }}</option> }
+                        </select>
+                      </label>
+                    } @else if (editorKind(field) === 'number') {
+                      <label class="form-field">{{ i18n.language() === 'vi' ? 'Định dạng số nguồn' : 'Source number format' }}
+                        <select name="culture" [(ngModel)]="editor.culture"><option value="">Invariant</option>
+                          @for (culture of ['en-US','vi-VN','fr-FR','de-DE']; track culture) { <option [value]="culture">{{ culture }}</option> }
+                        </select>
+                      </label>
+                    } @else if (editorKind(field) === 'status') {
+                      <p class="notice">{{ i18n.language() === 'vi' ? 'Ánh xạ mã: 1 = Hoạt động, 2 = Không hoạt động, 3 = Nghỉ phép. Mã lạ được giữ lại.' : 'Map code 1 to Active, 2 to Inactive, 3 to On leave. Hold unrecognized codes.' }}</p>
+                    }
+                  </div>
+                }
+                <label class="form-field">{{ i18n.t('reason') }}<textarea name="reason" [(ngModel)]="editor.reason" required maxlength="500"></textarea></label>
+                <div class="actions"><button type="submit" class="primary" [disabled]="!valid(field) || command.busy()">{{ i18n.t('saveDecision') }}</button></div>
+              </form>
+            } @else if (field.reason) { <p><strong>{{ i18n.t('reason') }}:</strong> {{ field.reason }}</p> }
+          } @else { <p class="muted">{{ i18n.t('chooseField') }}</p> }
+        </section>
+      </div>
+      @if (canPublish(map)) {
+        <div class="actions"><cq-action-dialog label="publishMapping" intent="primary" [busy]="command.busy()" (accepted)="publish(map, $event)" /></div>
+      }
+      @if (map.publishedVersion; as revision) {
+        <div class="actions"><a class="button primary" routerLink="/plans" [queryParams]="{ mappingId: map.id, mappingVersion: revision, snapshotId: map.snapshotId }">{{ i18n.t('newPlan') }}</a></div>
+      }
+    }
+  }
+</div>

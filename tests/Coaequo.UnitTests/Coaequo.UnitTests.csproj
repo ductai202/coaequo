@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup><Using Include="Xunit" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Coaequo.Modules/Coaequo.Modules.csproj" />
+    <ProjectReference Include="../../src/Coaequo.DataGenerator/Coaequo.DataGenerator.csproj" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,43 @@
+{
+  "issuer": "http://localhost:5556/dex",
+  "storage": {
+    "type": "memory"
+  },
+  "web": {
+    "http": "0.0.0.0:5556"
+  },
+  "logger": {
+    "level": "warn",
+    "excludeFields": [
+      "email",
+      "username",
+      "preferred_username",
+      "groups"
+    ]
+  },
+  "oauth2": {
+    "responseTypes": [
+      "code"
+    ],
+    "skipApprovalScreen": true,
+    "pkce": {
+      "enforce": true,
+      "codeChallengeMethodsSupported": [
+        "S256"
+      ]
+    }
+  },
+  "enablePasswordDB": true,
+  "staticClients": [
+    {
+      "id": "coaequo",
+      "secretEnv": "COAEQUO_DEX_CLIENT_SECRET",
+      "name": "Coaequo Local Demo",
+      "redirectURIs": [
+        "http://localhost:5080/signin-oidc",
+        "http://127.0.0.1:5080/signin-oidc"
+      ]
+    }
+  ],
+  "staticPasswords": []
+}

@@ -1,0 +1,71 @@
+{
+  "datasetId": "coaequo-s01-learner-mapping-rule",
+  "datasetVersion": "0.1.0",
+  "schemaVersion": "1.0.0",
+  "ruleVersion": "1.0.0",
+  "createdAt": "2026-12-30T07:23:00Z",
+  "sourcePolicy": "Original independently authored synthetic development cases only; no real data/model labels",
+  "reviewStatus": "draft",
+  "executionStatus": "NOT RUN",
+  "splits": {
+    "dev": 20,
+    "heldout": 0
+  },
+  "splitPolicy": "This starter is development only; future full corpus split by family/group before tuning; proposed seed 42, planned 60/40",
+  "holdoutStatus": "NOT CREATED; freeze independent full corpus in later slice",
+  "caseCount": 20,
+  "artifacts": [
+    {
+      "path": "case.schema.json",
+      "sha256": "a63f6eb02e6aa23c300f0472f92b8450b775597f4592fcbffc4eda53989f4513"
+    },
+    {
+      "path": "fixture.schema.json",
+      "sha256": "3ef21f02c8a6809240af5038b93db754ec7a24348b733d282acf7812995d4433"
+    },
+    {
+      "path": "expected.schema.json",
+      "sha256": "70a4519dfa78d33d5c535dd7ebdbb6979360cf4b0d660f6adcaa431f9f059bd1"
+    },
+    {
+      "path": "result.schema.json",
+      "sha256": "9be991d6fe7f9ff14b93e8eda5d28a207f8076576c16229ebbe505c92f1ad92a"
+    },
+    {
+      "path": "rule.schema.json",
+      "sha256": "f66f3f651e507b9c1c7498b9cfb3c3c9d4147fd7cb33769ba5287e957b7b5be1"
+    },
+    {
+      "path": "manifest.schema.json",
+      "sha256": "39d0bb1f0de24355a08a3c6b894e469b81c9c59d4a532046e9dd4350e8c494fb"
+    },
+    {
+      "path": "dev/mapping-rule.jsonl",
+      "sha256": "fff6a2d145a0c21c55c50077842ecb3fe4567aba60cc27fc6f1522ec98553c34"
+    },
+    {
+      "path": "fixtures/dev/mapping-rule-inputs.jsonl",
+      "sha256": "f762b703c06e9005f912ebc74ed491d40e689a8880668e2336bfd2891b65bf64"
+    },
+    {
+      "path": "expected/dev/mapping-rule-expected.jsonl",
+      "sha256": "ed4778a127e217171ce59aa8c9c80b7e0e5264490d4f1980391467404b3ed335"
+    },
+    {
+      "path": "grader-fixtures/dev/self-check.jsonl",
+      "sha256": "cdb85e7632e45fc160c88189e15c97a9b61d4bf04f3de5c1363ca320782588aa"
+    },
+    {
+      "path": "validation/dev/mapping-rule-unseen.jsonl",
+      "sha256": "5bc04f25a7ec958628c74e177ba96567d69b3ae376c7c796d3659a1dfda16f44"
+    },
+    {
+      "path": "unseen.schema.json",
+      "sha256": "879aed61b8ac137ca8548c6c615a8b6dc529d6f3364828e7345c94c546c74976"
+    },
+    {
+      "path": "README.md",
+      "sha256": "1e590118934b007ae06533b421faefdd068b96ecde79c39f2c637bde6bf878c7"
+    }
+  ]
+}

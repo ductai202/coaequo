@@ -1,0 +1,54 @@
+
+<a class="skip-link" href="#content" (click)="skip($event)">{{ i18n.t('skip') }}</a>
+<header class="topbar">
+  @if (session.current() && routeGroup() !== 'public') {
+    <button type="button" class="menu-toggle quiet" aria-controls="cq-nav" [attr.aria-expanded]="menuOpen()" (click)="menuOpen.set(!menuOpen())">{{ i18n.t('menu') }}</button>
+  }
+  <a class="brand" [routerLink]="session.current() ? home() : '/signin'">Coaequo<span aria-hidden="true">.</span></a>
+  @if (session.current(); as actor) {
+    <span class="scope-name">{{ actor.platform ? i18n.t('platformScope') : actor.tenantName || i18n.t('workspace') }}</span>
+  }
+  <div class="top-actions">
+    <div class="locale" role="group" [attr.aria-label]="i18n.t('language')">
+      <button type="button" lang="en" [attr.aria-pressed]="i18n.language() === 'en'" (click)="setLanguage('en')">EN</button>
+      <button type="button" lang="vi" [attr.aria-pressed]="i18n.language() === 'vi'" (click)="setLanguage('vi')">VI</button>
+    </div>
+    @if (session.current()) {
+      <button type="button" class="quiet" [disabled]="logoutCommand.busy()" (click)="logout()">{{ i18n.t('logout') }}</button>
+    }
+  </div>
+</header>
+<div class="layout" [class.with-nav]="session.current() && routeGroup() !== 'public'">
+  @if (session.current(); as actor) {
+    @if (routeGroup() !== 'public') {
+      <aside class="aside" [class.open]="menuOpen()">
+        <nav id="cq-nav" [attr.aria-label]="i18n.t('workspaceNav')">
+          @for (group of groups(); track group.title) {
+            <section class="nav-group">
+              <p>{{ i18n.t(group.title) }}</p>
+              @for (link of group.links; track link.route) {
+                <a [routerLink]="link.route" routerLinkActive="active" ariaCurrentWhenActive="page">{{ i18n.t(link.label) }}</a>
+              }
+            </section>
+          }
+        </nav>
+        <div class="actor">
+          <strong>{{ actor.displayName }}</strong>
+          <p class="muted">{{ actor.platform ? i18n.t('platformScope') : i18n.t('workspace') }}</p>
+          <p class="muted">{{ actor.roles.map(i18n.label, i18n).join(', ') }}</p>
+        </div>
+      </aside>
+    }
+  }
+  <main id="content" tabindex="-1" [class.standalone]="routeGroup() === 'public'">
+    <header class="page-heading">
+      <h1 id="cq-title" tabindex="-1">{{ i18n.t(title()) }}</h1>
+      @if (subtitle(); as line) { <p>{{ i18n.t(line) }}</p> }
+    </header>
+    <cq-feedback [error]="logoutCommand.error()" [command]="true" />
+    <router-outlet />
+    @if (routeGroup() !== 'public') {
+      <footer>{{ i18n.t(routeGroup() === 'platform' ? 'platformBoundary' : 'tenantBoundary') }}</footer>
+    }
+  </main>
+</div>

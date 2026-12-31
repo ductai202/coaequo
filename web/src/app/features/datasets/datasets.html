@@ -1,0 +1,87 @@
+
+<div class="stage">
+  @if (canImport()) {
+    <section class="panel stack" aria-labelledby="import-csv">
+      <h2 id="import-csv">{{ i18n.t('importCsv') }}</h2>
+      <p class="muted">{{ i18n.t('csvHelp') }}</p>
+      <cq-feedback [working]="connections.loading()" [error]="connections.error()" />
+      <form class="stack" (ngSubmit)="startImport()">
+        <div class="form-grid">
+          <label class="form-field">{{ i18n.t('source') }}
+            <select name="sourceConnectionId" [(ngModel)]="sourceConnectionId" required>
+              <option value="">{{ i18n.t('choose') }}</option>
+              @for (connection of connections.data()?.items ?? []; track connection.id) {
+                @if (connection.kind === 'CsvSource') { <option [value]="connection.id">{{ connection.name }}</option> }
+              }
+            </select>
+          </label>
+          <label class="form-field">{{ i18n.t('datasetName') }}<input name="datasetName" [(ngModel)]="datasetName" maxlength="120" required></label>
+          <label class="form-field">{{ i18n.t('encoding') }}
+            <select name="encoding" [(ngModel)]="encoding"><option value="utf-8">UTF-8</option><option value="windows-1258">Windows-1258</option></select>
+          </label>
+          <label class="form-field">{{ i18n.t('delimiter') }}
+            <select name="delimiter" [(ngModel)]="delimiter"><option value=",">{{ i18n.t('comma') }}</option><option value=";">{{ i18n.t('semicolon') }}</option><option [value]="'\t'">{{ i18n.t('tab') }}</option></select>
+          </label>
+          <label class="form-field">{{ i18n.t('csvFile') }}<input #fileInput type="file" name="file" accept=".csv,text/csv" (change)="selectFile($event)" required></label>
+        </div>
+        <label class="checkbox"><input type="checkbox" name="hasHeader" [(ngModel)]="hasHeader" required>
+          {{ i18n.language() === 'vi' ? 'Dòng đầu tiên chứa tên cột' : 'The first row contains column names' }}
+        </label>
+        @if (connections.data()?.nextCursor) {
+          <div class="actions"><button type="button" [disabled]="connections.loading()" (click)="moreConnections()">{{ i18n.t('loadMore') }}: {{ i18n.t('connections') }}</button></div>
+        }
+        @if (file() && !validFile()) { <p class="notice warn" role="alert">{{ i18n.t('invalidFile') }}</p> }
+        @if (upload.error()?.existingSnapshotId; as existing) {
+          <div class="notice warn">
+            <strong>{{ i18n.language() === 'vi' ? 'Tệp này đã có bản chụp.' : 'This file already has a snapshot.' }}</strong>
+            <a [routerLink]="['/snapshots', existing, 'profile']">{{ i18n.t('profile') }}</a>
+            <label class="checkbox">
+              <input type="checkbox" name="duplicate" [checked]="duplicatePolicy === 'new-snapshot'" (change)="toggleDuplicate($event)">
+              {{ i18n.language() === 'vi' ? 'Tạo bản chụp mới từ cùng tệp' : 'Create a new snapshot from the same file' }}
+            </label>
+          </div>
+        } @else {
+          <cq-feedback [command]="true" [working]="upload.busy()" [error]="upload.error()" [saved]="upload.saved()" />
+        }
+        <div class="actions"><button type="submit" class="primary" [disabled]="!validFile() || !sourceConnectionId || !datasetName.trim() || !hasHeader || upload.busy()">{{ i18n.t('importCsv') }}</button></div>
+      </form>
+    </section>
+  }
+  <section class="panel stack">
+    <div class="split"><h2>{{ i18n.t('datasets') }}</h2><button type="button" (click)="refresh()">{{ i18n.t('refresh') }}</button></div>
+    <cq-feedback [working]="datasets.loading()" [error]="datasets.error()" [empty]="datasets.data()?.items?.length === 0" emptyMessage="noDatasets" />
+    @if (datasets.data(); as result) {
+      @if (result.items.length) {
+        <cq-table [label]="i18n.t('datasets')"><table>
+          <thead><tr><th scope="col">{{ i18n.t('dataset') }}</th><th scope="col">{{ i18n.t('snapshot') }}</th><th scope="col">{{ i18n.t('status') }}</th></tr></thead>
+          <tbody>@for (dataset of result.items; track dataset.id) {
+            <tr><td><a [routerLink]="['/datasets', dataset.id]" [attr.aria-current]="datasetId() === dataset.id ? 'page' : null">{{ dataset.name }}</a></td>
+              <td><code>{{ dataset.latestSnapshot?.id ?? '—' }}</code></td><td><cq-badge [value]="dataset.latestSnapshot?.status" /></td></tr>
+          }</tbody>
+        </table></cq-table>
+      }
+      @if (result.nextCursor) { <div class="actions"><button type="button" [disabled]="datasets.loading()" (click)="moreDatasets()">{{ i18n.t('loadMore') }}</button></div> }
+    }
+  </section>
+  @if (datasetId()) {
+    <section class="panel stack">
+      <h2>{{ i18n.t('snapshots') }}</h2>
+      <cq-feedback [working]="snapshots.loading()" [error]="snapshots.error()" [empty]="snapshots.data()?.items?.length === 0" emptyMessage="noSnapshots" />
+      <cq-feedback [command]="true" [working]="resume.busy()" [error]="resume.error()" [saved]="resume.saved()" />
+      @if (snapshots.data(); as result) {
+        @if (result.items.length) {
+          <cq-table [label]="i18n.t('snapshots')"><table>
+            <thead><tr><th scope="col">{{ i18n.t('snapshot') }}</th><th scope="col">{{ i18n.t('status') }}</th><th scope="col">{{ i18n.t('rowsRead') }}</th><th scope="col">{{ i18n.t('actions') }}</th></tr></thead>
+            <tbody>@for (snapshot of result.items; track snapshot.id) {
+              <tr><td><code>{{ snapshot.id }}</code><br>{{ i18n.date(snapshot.createdAt) }}</td><td><cq-badge [value]="snapshot.status" /></td><td>{{ i18n.number(snapshot.read) }}</td>
+                <td><div class="actions"><a [routerLink]="['/snapshots', snapshot.id, 'profile']">{{ i18n.t('profile') }}</a>
+                  @if (canResume(snapshot)) { <cq-action-dialog label="resumeImport" [busy]="resume.busy()" (accepted)="resumeImport(snapshot, $event)" /> }
+                </div></td></tr>
+            }</tbody>
+          </table></cq-table>
+        }
+        @if (result.nextCursor) { <div class="actions"><button type="button" [disabled]="snapshots.loading()" (click)="moreSnapshots()">{{ i18n.t('loadMore') }}</button></div> }
+      }
+    </section>
+  }
+</div>

@@ -14,6 +14,8 @@ If someone approves a plan and the plan then changes, the approval says nothing 
 - The approval stores this hash and an expiry time.
 - Check hash, expiry, policy, and the approver's role at start and before each batch.
 - One database constraint allows one decision for each request.
+- Expired approval on a settled, partially executed Paused plan may be superseded only for unchanged exact pins and remaining Pending membership, with current roles, new independent review, conditional versioned transactions and append-only audit. Do not refresh the old expiry or replace an unexpired request. Renewal itself never resumes dispatch. Explicit denial is a veto on the unchanged plan, not an opportunity to seek another approver.
+- Bind each historical write/attempt to the approval under which it was actually admitted. Approval supersession must not rewrite old traces, effects, counts, or decisions. Persist the remaining-scope receipt; explicit operator resume uses the new approval and fresh plan version.
 
 ## Advantages
 
@@ -35,7 +37,7 @@ Costs that we accept:
 
 ## How we check it
 
-Failure tests P12, P13, and P16.
+Failure tests P12, P13, and P16; additionally prove expiry after a partial write, sealed-scope renewal, independent decision, explicit resume, no duplicate writes, original versus renewed trace provenance, denial veto, and concurrent/stale/foreign/expired request and decision guards. Evidence is recorded separately in the Slice 1 verification runbook.
 
 ## Reconsider when
 

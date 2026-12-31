@@ -1,0 +1,48 @@
+
+<div class="stage">
+  <p class="notice warn">{{ i18n.t('platformBoundary') }}</p>
+  <div class="actions" role="group" [attr.aria-label]="i18n.t('scope')">
+    @for (group of sections; track group) {
+      <button type="button" [class.primary]="group === section()" [attr.aria-pressed]="group === section()" [disabled]="command.busy()" (click)="changeSection(group)">{{ i18n.t(group) }}</button>
+    }
+  </div>
+  <section class="panel stack">
+    <div class="split"><h2>{{ i18n.t(section()) }}</h2><button type="button" (click)="refresh()">{{ i18n.t('refresh') }}</button></div>
+    <cq-feedback [working]="rows.loading()" [error]="rows.error()" [empty]="rows.data()?.items?.length === 0" />
+    <cq-feedback [command]="true" [working]="command.busy()" [error]="command.error()" [saved]="command.saved()" />
+    @if (rows.data(); as data) {
+      @if (data.items.length) {
+        <cq-table [label]="i18n.t(section())">
+          @if (section() === 'audit') {
+            <table>
+              <thead><tr><th scope="col">{{ i18n.t('event') }}</th><th scope="col">{{ i18n.t('timestamp') }}</th><th scope="col">{{ i18n.t('actor') }}</th><th scope="col">{{ i18n.t('id') }}</th><th scope="col">{{ i18n.t('reason') }}</th></tr></thead>
+              <tbody>@for (row of data.items; track row.id) {
+                <tr><th scope="row">{{ i18n.label(row.action) }}</th><td>{{ i18n.date(row.happenedAt) }}</td><td><code>{{ row.actorId || '—' }}</code></td>
+                  <td><code>{{ row.subjectId || '—' }}</code></td><td>{{ row.reason || '—' }}</td></tr>
+              }</tbody>
+            </table>
+          } @else {
+            <table>
+              <thead><tr><th scope="col">{{ i18n.t('id') }}</th><th scope="col">{{ i18n.t('status') }}</th><th scope="col">{{ i18n.t('version') }}</th><th scope="col">{{ i18n.t('actions') }}</th></tr></thead>
+              <tbody>@for (row of data.items; track row.id) {
+                <tr>
+                  <th scope="row">{{ row.name || row.displayName || row.id }} @if (row.name || row.displayName) { <br><code>{{ row.id }}</code> }
+                    @if (row.tenantId) { <br><span class="muted">{{ i18n.t('tenants') }}: <code>{{ row.tenantId }}</code></span> }
+                  </th>
+                  <td><cq-badge [value]="row.status || row.state" /></td>
+                  <td>{{ i18n.number(row.version) }}</td>
+                  <td>
+                    @if (allowed(row, 'status')) { <cq-action-dialog [label]="statusLabel(row)" help="platformBoundary" [busy]="command.busy()" (accepted)="status(row, $event)" /> }
+                    @else if (allowed(row, 'park')) { <cq-action-dialog label="parkJob" help="parkHelp" [busy]="command.busy()" (accepted)="park(row, $event)" /> }
+                    @else { <span class="muted">{{ i18n.t('readOnly') }}</span> }
+                  </td>
+                </tr>
+              }</tbody>
+            </table>
+          }
+        </cq-table>
+      }
+      @if (data.nextCursor) { <div class="actions"><button type="button" [disabled]="rows.loading()" (click)="more()">{{ i18n.t('loadMore') }}</button></div> }
+    }
+  </section>
+</div>
