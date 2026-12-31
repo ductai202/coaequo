@@ -166,6 +166,7 @@ public static class GeneratorCli
     {
         int? seed = null;
         int? rows = null;
+        string? scenario = null;
         string? directory = null;
         if (args.Length == 1 && args[0] == "--help")
         {
@@ -186,6 +187,9 @@ public static class GeneratorCli
                     case "--seed" when seed is null && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedSeed):
                         seed = parsedSeed;
                         break;
+                    case "--scenario" when scenario is null && value == MultiEntityFixtureGenerator.Scenario:
+                        scenario = value;
+                        break;
                     case "--rows" when rows is null && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsedRows):
                         rows = parsedRows;
                         break;
@@ -195,6 +199,16 @@ public static class GeneratorCli
                     default:
                         throw new ArgumentException("Invalid or duplicate argument.");
                 }
+            }
+
+            if (scenario == MultiEntityFixtureGenerator.Scenario)
+            {
+                if (seed is null || directory is null || rows is not null)
+                    throw new ArgumentException("Multi-entity fixtures require --seed and --output; do not pass --rows.");
+                var multiEntity = await MultiEntityFixtureGenerator.GenerateAsync(seed.Value, directory, cancellationToken);
+                await output.WriteLineAsync(FormattableString.Invariant(
+                    $"Generated {multiEntity.LogicalRows} synthetic multi-entity CSV rows (source and evidence, {multiEntity.Version}). See manifest.json."));
+                return 0;
             }
 
             if (seed is null || rows is null || directory is null)
