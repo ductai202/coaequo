@@ -1,0 +1,24 @@
+name: Coaequo Eval Fixture Integrity
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coaequo-eval-fixtures-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval-fixture-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Validate development fixture integrity (no model or app run)
+        shell: pwsh
+        run: pwsh -NoProfile -File evals/packs/course-mapping-v1/check-pack.ps1

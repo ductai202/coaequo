@@ -16,6 +16,10 @@ The workflow triggers on pull requests and pushes to main. It has **one sequenti
 
 Only the SBOM JSONs are explicitly uploaded (seven days); traces, raw service logs, env files and dumps are not upload targets. The workflow has a final best-effort stack stop; verify cleanup after interruption. Do not infer a run from a YAML diff. [S01 evidence and hosted run references](../superpowers/plans/00-post-slice1-gates.md) and [S02 local evidence](slice2-verification.md) describe different revisions and scopes.
 
+### Independent fixture-integrity workflow (configured locally; hosted run not yet observed)
+
+[Eval Fixture Integrity](../../.github/workflows/eval-fixtures.yml) is separate from the application CI workflow. It uses the same pull-request and main-push triggers, a separate cancel group, one read-only checkout and a five-minute Ubuntu job. It runs `pwsh -NoProfile -File evals/packs/course-mapping-v1/check-pack.ps1` from the repository root. This checks the development pack's fixture contract and grader controls only. It does not install dependencies, start the app, call a model, measure quality, or change which checks are required for release. No hosted result is asserted.
+
 ## 2. Queue work by dependency and risk (proposed)
 
 | Change / cadence | Start independently | Wait for, or stop at |
