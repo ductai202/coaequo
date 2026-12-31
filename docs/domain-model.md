@@ -1,6 +1,6 @@
 # Domain model and database schema
 
-Status: Proposed
+Status: domain planning model; actual S01 schema 010 and verified code are authoritative. [ADR0045](adr/0045-multi-entity-execution-contract.md) supersedes proposed link/plan ownership and V2 scope assumptions; [ADR0046](adr/0046-retrieval-activation-and-immutable-facts.md) pins retrieval/explanation evidence; [ADR0047](adr/0047-source-acquisition-boundary.md) separates external source acquisition. Future schema changes unrun.
 
 ## Aggregates
 
@@ -74,7 +74,6 @@ One PostgreSQL database with one schema per module. Every tenant-owned table has
 | `mapping_definition` | `dataset_id`, `target_entity` | |
 | `mapping_version` | `definition_id`, `number`, `state`, `content_hash` | Unique (`definition_id`, `number`) |
 | `field_mapping` | `source_field_id`, `target_field`, `transform jsonb`, `origin`, `risk`, `review_state` | Unique (`version_id`, `target_field`) |
-| `entity_link` | `source_system_id`, `target_connection_id`, `entity_type`, `external_id`, `canonical_target_identity`, `target_id`, `established_by`, `identity_contract_revision` | Unique (`tenant_id`, `source_system_id`, `target_connection_id`, `entity_type`, `external_id`); one validated identity ownership per target namespace; conflicting source aliases held |
 
 ### `ai`
 
@@ -129,6 +128,9 @@ Diagram shows logical references, not extra required join tables at slice 1. Ten
 
 | Table | Important columns | Constraints |
 | --- | --- | --- |
+| `entity_link` (existing execution authority, extend 007) | tenant, canonical namespace, entity kind, stable source connection/external ID, target identity/ID/version, provenance | One typed source link/namespace, collision held; no competing mapping-owned table or relink by similarity |
+| V2 bundle / member (proposed 011) | immutable normalized member/role/snapshot/source/entity/schema and mapping pins, evidence-only member marker, manifest digest, hash contract | Exact tenant/member FK and immutable manifest; V1 legacy pins OR V2 bundle never fake primary; V2 per-member row uniqueness |
+| V2 dependency / successor transfer (proposed 014) | typed parent item/link and expected target version, current policy, predecessor and provably never-sent item reference | Acyclic/scoped; target commit-time ref proof or Hold, one guarded immutable transfer; old effects and 010 same-scope renewal stay historical |
 | `migration_plan` | `state`, `snapshot_id`, `target_connection_id`, `identity_contract_revision`, `mapping_version_id`, `policy_version`, `content_hash`, `parent_plan_id` | hash binds target namespace and approved effect digests |
 | `migration_batch` | `plan_id`, `ordinal`, `state`, `lease_owner`, `lease_until`, `lease_epoch`, `attempts`, `next_attempt_at` | Unique (`plan_id`, `ordinal`) |
 | `migration_item` | `plan_id`, `batch_id`, `source_record_id`, `target_connection_id`, `entity_type`, `canonical_target_identity`, `operation`, `expected_target_version`, `approved_payload_digest`, `effect_id` (nullable before claim), `state`, `target_id` | Unique (`plan_id`, `source_record_id`); scope and digest immutable once validated |

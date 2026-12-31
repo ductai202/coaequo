@@ -48,11 +48,11 @@ Redis is [not in the first design](adr/0029-no-redis.md). The three routes to a 
 | Module | Responsibility | May use |
 | --- | --- | --- |
 | Sources | Connectors, snapshots, profiling | |
-| Mapping | Rules, transformation DSL, mapping versions, entity links | Sources |
+| Mapping | Rules, transformation DSL, mapping versions; read-only typed link view | Sources, narrow link read contract only (ADR0045) |
 | Knowledge | Document ingestion, current scoped retrieval/citations, optional candidate-ID seed cache | |
 | Intelligence | Model access, deterministic context builder, prompts/examples, scoped candidate response cache, attempt budgets, agent, read-only tools | Read contracts of Sources, Mapping, Knowledge, Review |
 | Review | Conflict cases, approvals, policies, human-controlled precedent promotion/revocation and eligibility | Mapping |
-| Execution | Plans, batches, target writes | Sources, Mapping, Review |
+| Execution | Plans, batches, target writes, single authoritative typed entity links and effect arbitration | Sources, Mapping, Review |
 | Reconciliation | Comparison and mismatches | Execution, Sources, Mapping |
 | Audit | Append-only event record | |
 | Platform control | Tenant/account directory and restricted job metadata; provider registry/route policy revisions, rollout and redacted audit | Access metadata and explicitly contracted job/AI status projections only |
@@ -94,7 +94,7 @@ Projects are created when a slice needs them. A module becomes its own project o
 | Model access | Microsoft.Extensions.AI | Provider-neutral `IChatClient` with middleware for tools, caching, and telemetry |
 | Agent | Microsoft Agent Framework | Generally available since April 2026; Microsoft's stated successor to Semantic Kernel for agents |
 | Tool interoperability | Official MCP C# SDK | Stable, maintained, hosts in ASP.NET Core |
-| Module state | EF Core | Aggregates, migrations, concurrency tokens |
+| Module state | Npgsql / Dapper + explicit SQL | Scoped transactions, version CAS, immutable evidence and locks; EF Core migration registry (ADR0049) |
 | Bulk paths, claims, retrieval | Npgsql and Dapper | `COPY`, `SKIP LOCKED`, and hybrid search need explicit SQL |
 | Messaging | RabbitMQ with CAP | Built-in PostgreSQL outbox |
 | Evaluation | Portable dataset/check rules; optional Microsoft.Extensions.AI.Evaluation + .NET adapter | Exact domain metrics independent of language; existing C# application integration and optional calibrated subjective judge |

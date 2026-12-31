@@ -1,6 +1,6 @@
 # AI evaluation
 
-Status: Proposed. No results exist yet.
+Status: proposed AI evaluation; application/model eval NOT RUN. S01 [actual portable starter](../evals/datasets/manifest.json) is 20 draft dev cases, 0 held-out; contract self-checks passed, not real app accuracy.
 
 **Main question:** does AI reduce human review work without letting more wrong answers through than rules alone?
 
@@ -16,12 +16,12 @@ Each AI feature has its own cases, metrics, and release rule. One combined score
 | One case | A field with its schema, samples, and documents | A question, tenant, and documents | A conflict with its records |
 | Correct answer | Target field and transformation, or "leave open" | IDs of the passages that answer it, or "none" | Resolution and required evidence, or "cannot be decided" |
 | Main metrics | Precision, recall, coverage | Recall@5, MRR | Correct decisions, correct abstentions |
-| First size | 240 fields | 150 questions, English and Vietnamese | 120 conflicts |
-| Built in | Slice 1 (rules), slice 3 (AI) | Slice 4 | Slice 5 |
+| Planning targets (not actual counts) | 240 fields | 150 questions, English and Vietnamese | 120 conflicts |
+| Built in | S01 starter; S03-T00 curated family split and actual rules-only M1 before AI | Slice 4 | Slice 5 |
 
 A fourth set of 60 **attacks** covers all features: hidden instructions, foreign records, invented references, and requests to skip approval.
 
-When runner integration is approved, it calls the same code as the application, not a copy. Each investigation starts with a fresh database that holds only its own authorized case and fixtures. The case/rule contract below remains portable and can be checked without any runner or provider.
+Before tuning, version portable mapping-only contract into flow-specific observations/rules: candidate/abstain vs invalid/error/not-run, ranks and citations, historical explanation facts by run/effect/attempt, tool/side-effect/usage observations. Known-correct and deliberately wrong fixtures prove grader; same family EN/VI kept together, protected held-out labels never reach prompt/index/tools/cache/tuning. Freeze practical comparisons and hard gates. Model claims never prove effects/no-write or actual cost; capture independent observations at app/ledger. When runner integration is approved, it calls the same code as the application, not a copy. Each investigation starts with a fresh database that holds only its own authorized case and fixtures. The case/rule contract below remains portable and can be checked without any runner or provider.
 
 ### 1. Mapping
 

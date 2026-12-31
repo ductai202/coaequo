@@ -1,6 +1,6 @@
 # Production-oriented operations, verification and delivery
 
-Status: Proposed. Simulated enterprise release plan, not production readiness claim. Numeric guardrails are proposed or measurement tasks, not observed results.
+Status: proposed operational gates. S01 synthetic 100k and hosted CI verified; see [verification](runbooks/slice1-verification.md), [post-S01 gates](superpowers/plans/00-post-slice1-gates.md). Future targets remain proposed, not production SLA.
 
 ## Runbooks and operational invariants
 
@@ -54,6 +54,8 @@ Define workload, denominators and time window in slice report. No invented SLA. 
 Metric labels limited to bounded module, operation/purpose, connector kind, route, outcome/error class, locale, cache outcome, bounded deployed version group. Never tenant/user/job/record/case/policy/chunk/request IDs, raw queries, SQL, prompts, keys or arbitrary version hashes. IDs in scoped traces/audit with retention, not labels. Tenant token/cost aggregates exposed only through authorized DB-backed API, not per-tenant exported series. Redact before logs. Set alert thresholds, windows and owners from baseline and exercise runbook; dashboard shows safe next action and failure location.
 
 ## CI, release gates and staged rollout
+
+Hosted S01 verified 82 native, 6 Vitest, 30 mocked browser, 3 authenticated real synthetic-stack cases and SBOM. Preserve readiness and scoped demo-credential regression; mock success cannot replace live gate. Full target 100k major-change/release tier, not every PR; bounded source-scale tests may stay in hosted CI. Measure queue age/B wait/interactive p95 and target/DB/pool resources before changing concurrency; 1/2/4-worker soak in S09, no linear scaling claim. Tiny restore-before-external-commit/unknown-bill rehearsal independently egress OFF before real side effect, no automatic release after restore; backup checksum is not a restore drill. Full PITR and measured RPO/RTO before pilot. Separate local fixture cleanup from real retention.
 
 1. PR gate from slice 1: pin SDK/packages/lockfiles, compile and run unit/domain invariants, architecture tests (Intelligence cannot reference writes, Execution cannot reference AI), integration tests with two tenants and both target modes, seeded fault fixtures, relevant browser checks. Record environment and actual results.
 2. Slice 3 default CI uses deterministic replay/scripted fake model; no live provider/network/API key, no judge for objective facts. Recordings checked against prompt, schema, input/fixture/version; missing recording fails, no fabricated substitute. Local retrieval/rerank real on pinned licensed artifacts where applicable. Cases, expected outcomes and check rules are language-independent data; optional C# integration runner calls actual app boundaries, no Python backend/AI service. Live evaluation manual with approved cost, dev then fixed held-out, frozen gates and reproducible report.

@@ -1,6 +1,10 @@
 # Production safety refinement: execution, isolation and recovery
 
-Status: owner approved the architecture-review corrections, 2026-12-30. Detailed design/plan only; implementation and every test/measurement remain NOT RUN. This refinement is normative for subsequent plans; it strengthens ADR 0003/0006/0008/0011/0036/0037 without rewriting accepted ADRs. See [0040](adr/0040-target-effect-arbitration.md), [0041](adr/0041-scoped-work-admission.md), [0042](adr/0042-recovery-quarantine.md), [0043](adr/0043-module-boundary-proof.md).
+Status: owner approved the architecture-review corrections, 2026-12-30. Detailed design contract; S01 synthetic implementation and scoped proof recorded in [verification](runbooks/slice1-verification.md), not every case or production gate. Future refinements NOT RUN. This refinement is normative for subsequent plans; it strengthens ADR 0003/0006/0008/0011/0036/0037 without rewriting accepted ADRs. See [0040](adr/0040-target-effect-arbitration.md), [0041](adr/0041-scoped-work-admission.md), [0042](adr/0042-recovery-quarantine.md), [0043](adr/0043-module-boundary-proof.md).
+
+## Post-S01 additions (2026-12-31)
+
+Owner approved review direction. [ADR0045](adr/0045-multi-entity-execution-contract.md) refines typed identity, immutable bundle inputs, parent commit proof and validated successor for provably unsent changed-policy scope. Same-scope expiry renewal in migration 010 is unchanged; validation reset cannot clear partial plan. [ADR0046](adr/0046-retrieval-activation-and-immutable-facts.md) binds retrieval and historical explanation to authorized facts. [ADR0047](adr/0047-source-acquisition-boundary.md) keeps stored reader separate from external acquisition. Tiny disposable restore rehearsal with independent egress locked before real external effect; full PITR and measured RPO/RTO before pilot. See [post-S01 gates](superpowers/plans/00-post-slice1-gates.md). Added checks NOT RUN.
 
 ## 1. One namespace and one unresolved business effect
 
