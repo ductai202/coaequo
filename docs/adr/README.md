@@ -104,6 +104,7 @@ Owner approved the review corrections (0040–0043) and mode-aware ownership cla
 | [0047](0047-source-acquisition-boundary.md) | Source acquisition separated from stored snapshot reader | S08 | Owner-approved review direction; connector proof required |
 | [0048](0048-staged-multi-entity-migrations.md) | Separate validation, approval and dispatch migrations 014/015/016 | S02 T04–T06 | Accepted, owner selected A 2026-12-31; runtime gates pending |
 | [0049](0049-sql-first-state-and-ef-migrations.md) | SQL-first state transitions; EF Core migrations | S02 onward | Accepted, owner selected A 2026-12-31 |
+| [0050](0050-trusted-bundle-verification.md) | Independent bounded semantic verification; fail closed | S02 T04-B onward | Accepted, owner selected A 2026-12-31; runtime gates pending |
 
 Refinements use shipped schema 010 and green CI at `eef8d27`. Earlier decisions remain historical. No model, connector or production deployment automatically approved.
 
