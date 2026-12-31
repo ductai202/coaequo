@@ -7,9 +7,9 @@
 | Lane | Work available now | Deliverable | Acceptance boundary |
 | --- | --- | --- | --- |
 | A: S02 implementation | T01–T04 bounded evidence recorded; T05 not accepted | Current clean checkpoint plus explicit missing evidence | T05 remains gated; 015 inactive, no V2 dispatch. T06–T09 remain unstarted. |
-| B: Evaluation assets | Synthetic, portable mapping cases and deterministic expected labels | Versioned dataset, input/expected separation, schema and manifest checks | Dataset validation is not a model evaluation; S03 implementation and corpus freeze still require S02 acceptance. |
-| C: Operational documentation | Existing import/profile incident evidence, resource safety, documented planned failure modes | Incident playbook, triage and recovery decision points | Documentation only; no actual incident or recovery drill inferred. S09 acceptance unchanged. |
-| D: CI and test design | Inspect existing CI gates; plan bounded fixture/test evidence and future CI lanes | Evidence matrix, isolation and local resource discipline | No live AI, CI workflow change, hosted run, or release claimed. |
+| B: Evaluation assets | Synthetic, portable mapping cases and deterministic expected labels | [Versioned development dataset](../../../evals/packs/course-mapping-v1/README.md), input/expected separation, schema and manifest checks | Dataset validation is not a model evaluation; S03 implementation and corpus freeze still require S02 acceptance. |
+| C: Operational documentation | Existing import/profile incident evidence, resource safety, documented planned failure modes | [Incident playbook](../../runbooks/data-pipeline-incident-playbook.md), triage and recovery decision points | Documentation only; no actual incident or recovery drill inferred. S09 acceptance unchanged. |
+| D: CI and test design | Inspect existing CI gates; plan bounded fixture/test evidence and future CI lanes | [Evidence matrix](../../runbooks/ci-release-evidence-plan.md), isolation and local resource discipline | No live AI, CI workflow change, hosted run, or release claimed. |
 
 Lanes B, C and D may execute concurrently against the same read-only accepted baseline. They produce distinct artifacts; none changes S02 runtime or anticipates unaccepted API behavior. S03–S10 runtime gates remain as in the plan index. An unfinished lane must neither block unrelated ready lanes nor be considered complete because another lane finished.
 

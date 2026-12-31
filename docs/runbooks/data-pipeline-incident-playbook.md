@@ -2,7 +2,7 @@
 
 Use this playbook when the **source side** of a migration stops making progress. Start with the affected stage, not a service restart. A green host is not proof that a particular snapshot sealed. This guide does not authorize production changes.
 
-**Evidence status (baseline `5b7c24f`).** Import limits, scoped admission, durable checkpoints, verified object reads and sealed profile visibility are implemented. [Slice 2 verification](slice2-verification.md) records earlier synthetic PostgreSQL/S3 runs, including two [import resume cases](../../tests/Coaequo.IntegrationTests/Sources/ImportResumeTests.cs). The recorded passing tests are not production incident drills. Sustained fairness, production alert thresholds, provider recovery and production restore times are **not established here**.
+**Evidence status (baseline `5b7c24f`).** Import limits, scoped admission, durable checkpoints, verified object reads and sealed profile visibility are implemented. [Slice 2 verification](slice2-verification.md) records earlier synthetic PostgreSQL/S3 runs, including [resume and duplicate-scope cases](../../tests/Coaequo.IntegrationTests/Sources/ImportResumeTests.cs). The recorded passing tests are not production incident drills. Sustained fairness, production alert thresholds, provider recovery and production restore times are **not established here**.
 
 ## First five minutes
 
@@ -18,7 +18,7 @@ Use this playbook when the **source side** of a migration stops making progress.
 - **Distinguish progress from failure.** `Importing` and `Profiling` are not terminal. Record two samples; under load or after a restart a worker may still hold its lease. If the host stopped, ask the platform operator to recover only the affected service when capacity is safe; see [worker recovery](worker-recovery.md).
 - **Recover the existing snapshot.** A worker can reclaim eligible work and continue from committed progress. Do not upload another copy or manually offset the cursor. An incomplete profile is not usable input. If the durable state is `Failed`, read the specific reason: use section C only for `object_read_unavailable`; malformed inputs follow B.
 - **Verify.** Same snapshot seals, profile reports complete, read = accepted + rejected, and rejection reasons are accounted for. Compare expected row count and field metadata with the source owner's authorized manifest. A count match alone does not establish content correctness. If state/revision/progress diverge, leave the incident open.
-- **Synthetic reference:** the existing resume test observes 2 committed data rows before interruption, then 5 read / 4 accepted / 1 rejected after recovery, with no second processing pass. These are fixture expectations, not an SLA or a reason to ignore a rejected production row.
+- **Synthetic reference:** the existing resume test observes 2 committed data rows before interruption, then 5 read / 4 accepted / 1 rejected after recovery, without counting committed rows twice; a later worker poll found no eligible import. These are fixture expectations, not an SLA or a reason to ignore a rejected production row.
 
 ### B. Upload too large, invalid dialect/header or rejected rows
 
