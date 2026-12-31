@@ -26,3 +26,11 @@ Mode-specific ownership and the distinction between pinned local config and obse
 ## Verification and reconsideration
 
 P56-P60/T32-T35: stale concurrent promotion, unauthorized provider/model/credential/endpoint, scoped canary/rollback, new vs pinned in-flight jobs, revoked credential/kill/cache, Tollgate failure and cross-tenant route/cost. Offline deterministic replay and separate approved live held-out gate. Never waive safety failures. Reconsider richer provider gateway/control service only after measured operational need; approved config reference is not an instruction to bypass tenant quota.
+
+## Retrospective decision audit (post-Slice 1)
+
+Retrospective engineering rationale; alternatives were not necessarily tested historically. The status and decision above remain unchanged; this is not implementation approval.
+
+**Alternatives and rationale.** Deployment env is simple for one operator yet obscures model history and cannot safely scope a switch; mutable global runtime model silently substitutes old jobs and expands blast radius. Separate control service increases isolation/lifecycle at distributed consistency cost before measured need. Immutable scoped revision registry preserves exact local attempt provenance and controllable rollout; costs include validation/state/UI. ADR0044 limits gateway ownership so the registry isn't a second upstream control plane.
+
+**Failure modes and proof.** Concurrent stale drafts, foreign key/alias, revoke mid-step, changed tokenizer/window/tool, unknown receipt after rollback and gateway outage: one CAS winner; new jobs bind current revision, old job rechecks eligibility/compatibility or parks; no silent substitution/direct fallback/cost loss. Rollback creates audited new revision, doesn't undo past external effects. **Observed:** S01 approval lineage and deterministic core, not runtime registry/provider rotation. S03 and S07-T01, P56-P60 remain unrun in baseline. **Revisit:** Measure operator effort/drift/contended configuration before separate service; capability matrix, live budget, rotation windows and rollout thresholds unresolved pending contract and approved tests.

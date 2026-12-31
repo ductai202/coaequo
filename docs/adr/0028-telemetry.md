@@ -41,3 +41,11 @@ A test puts known marker texts into prompts, records, and keys, and searches all
 ## Reconsider when
 
 The conventions become stable, or operators miss something.
+
+## Retrospective review (2026-12-31; explanatory, not a new decision)
+
+Allowlisted metadata is the boundary, not just avoiding bodies. URLs, headers, query parameters, exception/SQL strings, trace attributes and labels can contain identities/credentials. Opaque correlation, typed operation/outcome, bounded timing/count dimensions; use scoped fact/audit detail rather than raw business IDs/content. Optional content retention is a separate explicit data policy, not exporter body logging.
+
+**Observed adverse evidence:** [S01 privacy verification](../runbooks/slice1-verification.md) found synthetic employee keys in default HttpClient target URL logs, despite no body/key logging. P51 reproduced and fixed default simulator-client loggers; a baked 8-row smoke found zero of 22 tested marker types across 916 log lines. A bounded resumed 100k segment scan found zero of 47 exact synthetic markers. These are scoped post-fix samples, not certification of earlier pre-redaction runs, all telemetry or external exporters.
+
+**Remaining trial:** markers in paths/headers/prompts/tool results/provider errors and every sink on actual AI/gateway path; trace continuity across retry/restart, bounded dimensions, no raw creds in artifacts/dashboards. [0037](0037-release-guardrails.md) blocks release on leak. AI/production exporter SLO/access/retention gates NOT RUN. Reconsider instrumentation on a measured diagnostic gap with privacy-safe fields; content storage needs explicit scoped approval.

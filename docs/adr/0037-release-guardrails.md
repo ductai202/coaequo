@@ -34,3 +34,11 @@ P46–P52, P30–P35, P7/P20/P38/P48; replay fixtures without keys, attack gate,
 ## Reconsider when
 
 Measured baseline or synthetic canary cannot exercise the relevant risk; expand test scenarios before any real deployment.
+
+## Retrospective decision audit (post-Slice 1)
+
+Retrospective engineering rationale; alternatives were not necessarily tested historically. The status and decision above remain unchanged; this is not implementation approval.
+
+**Alternatives and rationale.** Model score alone ignores authorization, drift, cost uncertainty and recovery; always-live CI brings provider freshness but secrets, fees and nondeterminism. Replay PR checks plus separately approved live eval isolate failure classes. Full SRE platform before core adds scope; phased evidence and scoped synthetic shadow/canary bound impact, at cost of release gates and operator review. Compatible rollback creates fresh config/image history; it is not reversal of target effects.
+
+**Failure modes and proof.** Stale promotion, changed model/tool/cache, revoke, invalid output, charge after cancel, incompatible schema, private log marker: block releases, preserve unknown costs/effects and core when AI off. **Observed:** [verification](../runbooks/slice1-verification.md): hosted 5625c4b 82 native, 6 Vitest, 30 mocked, 3 credentialed actual-stack cases; locked build/license/privacy/SBOM. Narrow S3 startup and ephemeral smoke-env corrections fixed setup, not assertions; prior default HttpClient ID leak reproduced/fixed, later specific markers absent in bounded window. Not signed release, live eval, comprehensive privacy, canary or DR evidence. Later gates require manifest ties, frozen eval and actual scoped rollback rehearsal. **Revisit:** Expand canary when representative failure untested; full load and DR release tier S09. Signature policy, SLO and thresholds require deployment/baseline evidence; never waive hard invariants.

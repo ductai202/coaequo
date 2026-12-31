@@ -39,3 +39,11 @@ Results are published in the slice 4 report.
 ## Reconsider when
 
 The documents grow or change in kind.
+
+## Retrospective review (2026-12-31; explanatory, not a new decision)
+
+The small cross-encoder and larger comparator are historical candidates, not verified artifacts. Reranking sorts bounded authorized retrieved passages; it cannot retrieve missing evidence or correct a bad ACL/version filter. Always rerank spends CPU and can demote code matches; chat-model sorting spends tokens and worsens reproducibility. R4 without reranking remains the baseline.
+
+Verify pinned artifact/license/hash and cross-encoder pair tokenizer independently of embedding inference: truncation/masks, shape, score tolerance. Incompatible model/tokenizer, load error, timeout or resource limit returns an explicit eligible baseline fallback, never invented scores. Recheck current ACL/version before evidence use ([0046](0046-retrieval-activation-and-immutable-facts.md)).
+
+**Trial:** paired R4/R5 on frozen bilingual cases, including code 9, negation, similar but wrong revision and no-answer. Predeclare practical uplift/confidence, noninferiority on exact codes/no-answer, p95/CPU/RSS and loading bounds under concurrent indexing. Report ranking and fallback outcomes; scope breach or dangerous lost evidence blocks activation even if means improve. R6 corrective retrieval measured separately. **Evidence:** weights, ONNX parity and ranking uplift NOT RUN. Proposed default activation remains pending trial and review; no gain/inconclusive means off.

@@ -23,3 +23,11 @@ Add explicit platform-scoped `platform_superadmin` grants and restricted metadat
 ## Verification and reconsideration
 
 Two-tenant negative access tests, platform grants and revoke/suspend/session checks, metadata marker leak detection, explicit job pause with retained unknown outcomes, command concurrency and audit (P53-P55/T29-T31). Start with simple module in the same database; deeper fleet health in slice 9. Reconsider additional support access only after documented need, user/data-owner authorization, time-bound purpose, audited explicit scope and separate ADR; no silent privilege expansion.
+
+## Retrospective decision audit (post-Slice 1)
+
+Retrospective engineering rationale; alternatives were not necessarily tested historically. The status and decision above remain unchanged; this is not implementation approval.
+
+**Alternatives and rationale.** Tenant-only roles minimize scope but make fleet incident coordination difficult; global tenant superuser is easy but exposes domain data and cross-tenant mutations. Separate platform service/DB offers isolation at higher lifecycle/authorization cost. Metadata-only projection with least-privilege platform grant solves fleet visibility while reserving tenant approval/write to explicit memberships; accepts projection/state checks and independent authorized high-impact management.
+
+**Failure modes and proof.** Tenant admin tries fleet read, revoked platform session resumes, alternate tenant ID supplied, payload/URL/key in diagnostics, pause races dispatch: current grant/scope/version enforced, no raw records, no new sends but preserve unresolved effects. **Observed:** [verification](../runbooks/slice1-verification.md) tenant scope/current DB roles and real Dex/platform allow-deny cases; baseline `dex.stack.spec.ts`, `platform.spec.ts`, `TenantIsolationTests`. These prove scoped paths, not all lifecycle controls or S09 fleet saturation. **Revisit:** Additional support access only on evidenced need, separate time-bound purpose/authorization/audit; no wildcard impersonation. Deeper fleet/control scope remains separate decision.

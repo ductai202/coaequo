@@ -1,8 +1,8 @@
 # Architecture decision records
 
-Each record states the decision, its alternatives, what we give up, how we check it, and when to reconsider it. Copy [0000-template.md](0000-template.md) to add one.
+Each record states the decision, its alternatives, what we give up, how we check it, and when to reconsider it. Copy [0000-template.md](0000-template.md) to add one. See the [2026-12-31 retrospective review and decision log](review-2026-12-31.md) for complete coverage and pending owner choices.
 
-**Accepted** means the developer chose it. **Provisional** means the developer approved the design for now. **Proposed** means it waits for approval. Nothing is implemented yet. An accepted record is not rewritten: a later record replaces or refines it. ADRs 0032–0039 are proposed extensions dated 2026-12-30; ADR 0035 refines the dataset-language assumption of 0027, and 0036 refines the uncertain-write retry condition of 0006. Earlier accepted/provisional documents stay historical; new stricter behavior awaits developer approval.
+**Accepted** means the developer chose it. **Provisional** means the developer approved the design for now. **Proposed** means it waits for approval. ADR status is design, not verification. S01 synthetic implementation and hosted CI are recorded separately in [verification](../runbooks/slice1-verification.md). An accepted record is not rewritten: a later record replaces or refines it. The 2026-12-31 retrospective audit adds explicitly dated clarification, not a new historical approval. Material changes require a new record and explicit owner decision; claims of evidence must distinguish actual tests from planned gates. ADRs 0032–0039 are proposed extensions dated 2026-12-30; ADR 0035 refines the dataset-language assumption of 0027, and 0036 refines the uncertain-write retry condition of 0006. Earlier accepted/provisional documents stay historical; new stricter behavior awaits developer approval.
 
 ## System
 
@@ -24,7 +24,7 @@ Each record states the decision, its alternatives, what we give up, how we check
 
 | ADR | Decision | Slice | Status |
 | --- | --- | --- | --- |
-| [0005](0005-ef-core-and-sql.md) | EF Core for state, plain SQL for bulk work | 1 | Provisional |
+| [0005](0005-ef-core-and-sql.md) | EF Core for state, plain SQL for bulk work (historical) | 1 | Provisional historical; refined by [0049](0049-sql-first-state-and-ef-migrations.md) |
 | [0007](0007-transformation-dsl.md) | A small fixed set of transformations | 1 | Provisional |
 | [0009](0009-snapshot-storage.md) | Raw files in object storage, rows in PostgreSQL | 1 | Provisional |
 
@@ -94,6 +94,18 @@ Each record states the decision, its alternatives, what we give up, how we check
 | [0044](0044-vectigal-control-ownership.md) | Mode-aware AI control ownership and observed Vectigal policy | 3, 7, 9 | Proposed clarification of 0026/0039 |
 
 Owner approved the review corrections (0040–0043) and mode-aware ownership clarification (0044) as design refinements and approved publication of the Phase 1.5 planning baseline on 2026-12-30. These proposed detailed decisions retain their implementation and evidence gates; earlier accepted/provisional ADRs remain historical.
+
+## Post-Slice 1 review refinements (2026-12-31)
+
+| ADR | Decision | Needed before | Status |
+| --- | --- | --- | --- |
+| [0045](0045-multi-entity-execution-contract.md) | Immutable typed multi-input execution and distinct policy-change reapproval | S02 new entity effects | Owner-approved review direction; implementation gates unrun |
+| [0046](0046-retrieval-activation-and-immutable-facts.md) | Retrieval activation/tokenizer proof and immutable historical facts | S04/S06 | Owner-approved review direction; trial required |
+| [0047](0047-source-acquisition-boundary.md) | Source acquisition separated from stored snapshot reader | S08 | Owner-approved review direction; connector proof required |
+| [0048](0048-staged-multi-entity-migrations.md) | Separate validation, approval and dispatch migrations 014/015/016 | S02 T04–T06 | Accepted, owner selected A 2026-12-31; runtime gates pending |
+| [0049](0049-sql-first-state-and-ef-migrations.md) | SQL-first state transitions; EF Core migrations | S02 onward | Accepted, owner selected A 2026-12-31 |
+
+Refinements use shipped schema 010 and green CI at `eef8d27`. Earlier decisions remain historical. No model, connector or production deployment automatically approved.
 
 ## Decided by a trial
 

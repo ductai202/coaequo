@@ -12,3 +12,11 @@ Global BYPASSRLS creates needless scope; per-tenant queues/services multiply res
 
 ## Tests and reconsideration
 P64-P66/T38-T39: broker outage and restart, pooled tenant scope isolation, two-tenant saturation with measured queue age/drain and 1/2/4 workers. Reconsider DB contention based on measurements, not speculative tenant size.
+
+## Retrospective decision audit (post-Slice 1)
+
+Retrospective engineering rationale; alternatives were not necessarily tested historically. The status and decision above remain unchanged; this is not implementation approval.
+
+**Alternatives and rationale.** Broker-as-truth loses durable work when signals lost; global BYPASSRLS discovery exposes payload. Per-tenant queues/services isolate some load but increase infrastructure; Redis adds another coordination boundary. Metadata-only bounded discovery + transaction-scoped RLS + durable shared slots offers one source of truth and explicit fair progress; consumes DB transactions and needs pool/queue budgets. Healthy DB with failed broker is degraded notification, not core failure.
+
+**Failure modes and proof.** Lost/duplicate broker wakeup, stale hints, exhausted tenant/target/global limits, blocked head, pooled connection/restart: sweep durable jobs, scope each transaction, prevent duplicate, preserve Unknown ownership. DB/schema down fails closed. **Observed:** [verification](../runbooks/slice1-verification.md) actual RabbitMQ outage with durable outbox/hint, import completed by sweep and no repeat after restart, `DegradedWorkAdmissionTests` and `TenantFairAdmissionTests` small fairness/slots. No sustained no-starvation or cluster capacity proof. Measure tenant B wait under A backlog, oldest-ready, state counts, p95/control sample count, drain; per-tenant details scoped not metric labels. S09-T07 1/2/4 workers benchmark after baseline. **Revisit:** Measured contention/starvation prompts index/scheduler tuning before extra coordination service; no inferred quotas/SLA from single 100k.

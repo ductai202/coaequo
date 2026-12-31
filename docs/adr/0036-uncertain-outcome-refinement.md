@@ -35,3 +35,11 @@ P5–P9 and P48/P49: simulator commits then drops response, both modes, delayed 
 ## Reconsider when
 
 A connector provides a stronger provable operation status, idempotency or conditional write contract.
+
+## Retrospective decision audit (post-Slice 1)
+
+Retrospective engineering rationale; alternatives were not necessarily tested historically. The status and decision above remain unchanged; this is not implementation approval.
+
+**Alternatives and rationale.** A transport timeout says nothing about target commit. Retrying after two negative reads may duplicate a pending late effect; a local lease cannot fence a remote sender. Never retrying even a provably idempotent operation sacrifices safe recovery. Conditional writes/operation status can help if actual target supports them; distributed transactions do not fit independent REST. Park Unknown and retain owner when no proof: accepts held work rather than duplicate business effects, permits unaffected scopes to proceed.
+
+**Failure modes and proof.** Commit then lose response, stale read, expired key, zombie after final lease check, same key changed request: only stronger contract + current authorization permit safe retry. A refused newer replay before its own send must not release original unknown owner; late proof settles actual attempt once with historic approval. **Observed:** [Slice 1 verification](../runbooks/slice1-verification.md), `CrossPlanArbitrationTests`, `ApprovalRenewalTests`, `TargetContractTests` record real synthetic PG/HTTP exact replay, weak-target proof retention and migration 010 refusal regression. 100k zero final Unknown is not proof of all schedules or actual LMS. **Revisit:** Verified target retention/status/consistency or atomic condition could warrant reviewed adapter-specific extension, never generalized exactly-once.

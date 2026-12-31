@@ -34,3 +34,11 @@ P40–P41, P25; same label/different tenant, schema and policy, revoked approval
 ## Reconsider when
 
 Measured reuse benefit is absent or compatible versions require an explicitly reviewed compatibility rule; no unchecked semantic reuse.
+
+## Retrospective decision audit (post-Slice 1)
+
+Retrospective engineering rationale; alternatives were not necessarily tested historically. The status and decision above remain unchanged; this is not implementation approval.
+
+**Alternatives and rationale.** Recurrence is a business decision with stable dependencies, not a chat session. Unrestricted vector memory or self-writing model gives reuse at cost of poisoned/untraceable evidence. Auto-reapplying a former approval wrongly treats one decision as approval of a new effect. No memory is a sound simple baseline but may cost repeat review. Reviewed immutable scope/provenance offers candidate reuse without automatic authority; costs are narrow applicability, promotion, freshness and invalidation checks. Cross-tenant memory is not selected; public examples/policy are separate.
+
+**Failure modes and proof.** Same labels across tenants/schema/policy, revoked evidence or changed DSL, expired precedent and late worker with stale candidate: deny at read AND admission, preserve eligible historical audit. Compare no-memory/precedent for candidate correctness, coverage, review effort and provenance. **Observed:** S01 deterministic mapping, audit and historical approval in [verification](../runbooks/slice1-verification.md) are prerequisites, not precedent quality or revocation proof; P40-P41 planned. **Revisit:** If benefit absent keep disabled; broaden only with explicit reviewed compatibility, not inferred similarity. Freshness and retention defaults need owner/domain evidence.

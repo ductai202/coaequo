@@ -43,3 +43,11 @@ The [checks of the evaluation itself](../evaluation.md#is-the-evaluation-itself-
 ## Reconsider when
 
 We need metrics that are hard to build correctly.
+
+## Retrospective review (2026-12-31; explanatory, not a new decision)
+
+Runtime choice concerns Coaequo's runner, not corpus, expected outcomes or rules. [0035](0035-portable-evaluation.md) explicitly refines this historical ADR: portable dataset/check specification first, optional .NET runner calling real app boundary. Cross-language reuse allowed without adding Python service. Exact DSL/field, ranked/cited ID, action, end-state and abstention assertions are more reproducible than judge-only grading; only subjective explanations merit calibrated independent judge.
+
+Partition by family/provenance, not random lines; dev examples excluded from holdout. Expected outcomes independently curated, dataset/rule hashes, sample counts and per-kind results, replay vs live separately. Test known good/bad, constant/always-abstain, one changed ID/rule/version, missing/malformed response. No held-out tuning. PR replay no live spend, manual budgeted trials measure correctness, uncertainty, cost/p95 and written gates.
+
+**Evidence:** [0046](0046-retrieval-activation-and-immutable-facts.md) records initial portable mapping corpus v1 as 20 dev/zero holdout; [S01](../runbooks/slice1-verification.md) shows deterministic execution/CI, not model-quality score. Historical 40% holdout is a design intention, not observed protected set. Independent held-out and retrieval/investigator families pending; no claimed release improvement. Reconsider a metric only if exact checks cannot capture outcome; never replace safety gates with subjective score.

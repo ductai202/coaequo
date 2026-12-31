@@ -41,3 +41,11 @@ An architecture test and an API test: no path leads from a proposal to a publish
 ## Reconsider when
 
 A calibration study on real decisions supports a limited exception.
+
+## Retrospective review (2026-12-31; explanatory, not a new decision)
+
+Review the proposed rule/mapping or conflict disposition with evidence and impact, not thousands of individual rows with rubber-stamped decisions. A model estimate cannot replace deterministic checks or accountable approval. Automatic acceptance reduces clicks but puts every governed record at risk from one wrong rule.
+
+Require capability and behavioral denial proofs ([0043](0043-module-boundary-proof.md)): known-bad/static/actual composition, malformed or tool-injected proposal, foreign/stale evidence, revoked reviewer, stale mapping version and no publish role. AI unavailable leaves manual workflow. Candidate acceptance is neither plan approval nor target dispatch. Human decisions reused as precedents are separately promoted/scoped per [0033](0033-domain-memory.md), not automatically published as customer eval data; [0035](0035-portable-evaluation.md) separates dev examples and holdout.
+
+**Observed:** [S01](../runbooks/slice1-verification.md) verifies deterministic role-separated mapping, approval and execution; [S02 T03](../runbooks/slice2-verification.md) verifies immutable scoped manual conflict disposition and forged-evidence denial, zero effects/approval from conflict. Neither is a live AI boundary/attack test; S03 NOT RUN. Low-risk automatic acceptance is not approved; only reopen as a distinct ADR with calibrated holdout, bounded affected scope, rollback and independent safety review.

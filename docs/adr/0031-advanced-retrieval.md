@@ -43,3 +43,11 @@ Variants R0 to R6 in the retrieval evaluation, in both languages, with time. Ste
 ## Reconsider when
 
 The documents become much larger, or questions need several documents at once.
+
+## Retrospective review (2026-12-31; explanatory, not a new decision)
+
+Pipeline is an ablation ladder, not mandatory buzzwords. Lexical handles codes; vectors/hybrid adds paraphrases; structure-aware chunks preserve tables/versions; reranking and one corrective query may improve evidence. Always-on or hidden framework steps obscure failures, ACL ordering and cost. Graph deferred until observed cross-document need justifies indexing/authorization complexity.
+
+[0046](0046-retrieval-activation-and-immutable-facts.md) refines atomic complete activation, current ACL/version/epoch before ranking/use, lexical fallback only on eligible Active and immutable fact provenance. [0032](0032-context-budget.md) requires query compression/rewrite preserves IDs/codes/entity/scope/negation/contradictions, not changing no-answer into guess. Reranking and semantic seed independent trials ([0021](0021-reranking.md), [0034](0034-scoped-cache.md)).
+
+**Trial:** R0 lexical, simple chunk/vector then R4 hybrid on same frozen EN/VI passage cases; R5 and R6 individually. Wrong policy versions, tables/codes, negation, no-answer, false citation, revoke/delete and partial ingest. Cite only current admitted eligible refs (or separately authorized exact historical facts). Per-family recall/MRR/precision, no-answer/abstention, p50/p95/CPU/RSS and predeclared meaningful uplift/confidence; unsafe/inconclusive step off. **Evidence:** no RAG/index/model/corrective retrieval or protected bilingual evaluation run; S01 learner throughput not passage benchmark. Graph/more corrective loops would require separate measured justified design.

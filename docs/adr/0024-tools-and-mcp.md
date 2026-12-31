@@ -40,3 +40,11 @@ The same access tests run through both ways.
 ## Reconsider when
 
 A write tool is requested. That needs its own ADR and threat review.
+
+## Retrospective review (2026-12-31; explanatory, not a new decision)
+
+One typed domain implementation aligns checks across internal and external transports. Network authentication alone does not authorize a specific learner, policy or historical reconciliation run. MCP is a read-only transport over narrow scoped contracts, not generic SQL/files/repository/service-locator tools. Model cannot choose actor, tenant or case authority or convert read to approval/effect.
+
+[0046](0046-retrieval-activation-and-immutable-facts.md) requires immutable fact packets by explicit run/effect/attempt and actual approval; latest state is not a historical fact. Recheck grant and retention on each call, reconnect and reused artifact. External client may transfer content to its model, requiring explicit entitlement/data policy; platform metadata role does not authorize case payload. Audit typed tool name, scoped opaque refs and outcome, not raw content or secrets.
+
+**Trial:** pin supported SDK/protocol/auth contract, test internal/MCP parity on two tenants/runs, stale/revoked/expired grant, malformed/oversized args, invented tool/fact IDs, held/unknown and wrong approval. Zero business mutation capabilities; known-bad/static/actual composition proof per [0043](0043-module-boundary-proof.md). **Evidence:** MCP server/auth and external client compatibility NOT RUN; S06 pending. A write tool is a material change needing separate threat review/ADR and approval.

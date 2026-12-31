@@ -41,3 +41,11 @@ The same test suite runs against OpenAI, Anthropic, a recording, and a client th
 ## Reconsider when
 
 The abstraction hides something that we need.
+
+## Retrospective review (2026-12-31; explanatory, not a new decision)
+
+The choice is an adapter boundary, not an assumption that provider semantics are interchangeable. Direct SDKs simplify provider-specific features but scatter safety and testing; the common interface permits one policy pipeline and replay client. Reject unsupported structured-output, tool or token contracts rather than dropping options silently.
+
+The historical pipeline order is refined by [0032](0032-context-budget.md), [0034](0034-scoped-cache.md) and [0044](0044-vectigal-control-ownership.md). Verify current tenant/purpose/route before cache or dispatch; separate context, job and monetary limits; reserve/settle each attempt exactly once. A timeout after a possibly billed call is unknown, not a free retry. Direct, gateway and replay have different owners for upstream resilience; no automatic gateway-to-direct fallback.
+
+**Gates to run:** adapter parity on bounded structured output/tools and malformed/partial results, 429, revoked binding, duplicate settlement and AI-off/manual continuation. Model metadata without raw content. **Evidence:** [S01](../runbooks/slice1-verification.md) proves deterministic workflow/CI; S03 model middleware and live adapters NOT RUN. Reconsider only a reproducible missing capability via a reviewed adapter extension, not business-code bypass.

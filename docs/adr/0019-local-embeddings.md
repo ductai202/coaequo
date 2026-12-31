@@ -44,3 +44,11 @@ Slice 4 starts with a trial: compare .NET tokens and vectors with reference vect
 ## Reconsider when
 
 Quality or speed misses the limit set in slice 4.
+
+## Retrospective review (2026-12-31; explanatory, not a new decision)
+
+Model names, dimensions, limits, sizes and licenses are historical candidates, to be verified for the exact authorized artifact. Local ONNX is chosen for independent demo and document privacy; hosted embeddings reduce implementation effort but introduce disclosure, credentials and service dependence. A separate local inference service adds operations. Lexical search remains the no-model baseline.
+
+Pin artifact/revision/license/checksum and tokenizer/preprocessing (query/passage prefix, normalization, truncation, masks, pooling, dimension, numeric tolerance). Same dimensions do not make different model vectors compatible. Changing contract requires staged full rebuild and atomic activation; no partial manifest or mixed revisions ([0046](0046-retrieval-activation-and-immutable-facts.md)). If inference fails, explicitly use eligible R0 lexical-only, never revoked/deleted evidence.
+
+**Trial:** independent EN/VI token arrays and vectors, diacritics, short IDs, long/batched inputs; exact token/mask parity, predeclared numeric tolerance, search recall/MRR/no-answer, inference time, load time and RSS. Test missing/corrupt/mismatched artifact, cancellation and partial reindex. **Evidence:** no Coaequo ONNX, tokenizer or hosted embedding trial run. Model selection/download remain pending authorization and measured S04 gates. Reconsider an unmet candidate within approved quality/resource bounds; do not silently substitute hosted processing.

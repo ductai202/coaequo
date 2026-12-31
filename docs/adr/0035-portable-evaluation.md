@@ -35,3 +35,11 @@ P44, P21, P35 and [eval self-checks](../evaluation.md#is-the-evaluation-itself-r
 ## Reconsider when
 
 An objective metric is genuinely impossible to express; add reviewed subjective method, not a replacement for safety checks.
+
+## Retrospective decision audit (post-Slice 1)
+
+Retrospective engineering rationale; alternatives were not necessarily tested historically. The status and decision above remain unchanged; this is not implementation approval.
+
+**Alternatives and rationale.** A dataset is cases, oracle and declarative rules; a runtime is not required. xUnit-only labels reduce portability and hide oracle coupling to implementation. Model judges offer nuance but may accept plausible false facts; objective deterministic checks are auditable and reproducible, calibrated subjective grading only when necessary. Random splits can leak paraphrases; family holdout prevents optimistic generalization but needs review. Few-shot dev experiments must not access frozen labels.
+
+**Failure modes and proof.** Wrong ID/action/reference, fabricated fact, unsafe effect, malformed and always-abstain outputs; grader self-checks see known good/bad cases and separate error/abstain/coverage from safety. Freeze independent fixture/family/rules/gates before comparison; no label leakage via retrieval/example/memory/cache. Report replay vs live and cost. **Observed:** eef8d27 manifest: 20 dev, zero heldout, draft, NOT RUN; `PortableContractTests.cs` covers starter contract in hosted native suite. This is schema evidence, no model score. P44/P21/P35 pending. **Revisit:** Subjective method needs human calibration; full independent corpus and thresholds remain open, never tune to held-out.

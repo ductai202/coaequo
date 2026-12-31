@@ -40,3 +40,11 @@ Both run the same evaluation in slice 3, with a fixed spending limit for each ru
 ## Reconsider when
 
 A model is retired, or another passes the same evaluation at a lower cost.
+
+## Retrospective review (2026-12-31; explanatory, not a new decision)
+
+The named models and packages are historical trial candidates, not current availability, pricing, retirement or parity claims. Selection is per purpose (mapping, tool use, explanation), not a universal best model. One provider reduces testing but leaves portability unproven; two adapters reveal assumptions and allow separately authorized direct-mode fallback. Supporting many untested providers spreads safety work.
+
+Pin actual deployment identifier/revision, capability contract, adapter version and observed price/usage rules before testing. Same frozen bilingual cases, rules-only/replay baselines, independently authorized spend, dangerous proposals and abstention, exact correctness, p95, cost including missing/unknown usage and failure behavior. An inexpensive unsafe result is ineligible. Test outage, key revoke, incompatible option, partial stream and model change between steps. [0044](0044-vectigal-control-ownership.md) makes gateway upstream fallback/accounting authoritative; no hidden direct fallback.
+
+**Evidence:** Coaequo provider quality/cost ranking and live compatibility trial NOT RUN; S01 did not call a live model. Actual model choice remains pending S03 measurement. Reconsider at verified retirement, capability drift or better measured eligible quality/cost, with a new pinned configuration and preserved old proposal provenance.

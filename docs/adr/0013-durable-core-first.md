@@ -38,3 +38,12 @@ Slice 1 records the rule-only score.
 ## Reconsider when
 
 Not planned.
+
+## Post-Slice 1 review (2026-12-31)
+
+### Retrospective decision review
+Coaequo is a governed migration/reconciliation workflow, not an AI chatbot. The deterministic identity/authority/approval/dispatch ledger is the correctness boundary and a rules-only comparison baseline for model utility. Starting with AI suggestions could improve visual demo speed while hiding incorrect writes and lacking an oracle; implementing layers horizontally would postpone the actual end-to-end integration; a thin vertical slice forces source, approval, real target and readback failure evidence before broadening entities. Keep S01→S02 deterministic foundation before S03, with independently deployable Direct/Replay and later optional Vectigal, not a gateway dependency or premature semantic cache.
+
+**Costs and failure limits.** Building durable core first delays visible AI and can overinvest in framework work; constrain each slice to actual synthetic user workflow and independently expected outcomes. The 100k migration is operational accounting, not an AI score or proof of real business rules. No unsupported/destructive target effects (merge/deactivate/clear), auto-approval or AI target writes. Owner-specific source authority/timezone/progress/threshold decisions remain conservative synthetic examples until confirmed; S02 typed dependency and policy successor gates must land before new writes.
+
+**Evidence and gate.** [S01](../runbooks/slice1-verification.md) has real 10k and 100k deterministic learner evidence including renewal/recovery; [S02](../runbooks/slice2-verification.md) explicitly marks only T01–03 foundations passed with V2 dispatch closed. The S03 planned assessment must freeze portable independent dev/held-out families, exercise actual app mapping rules and measure M1 baseline before comparing AI suggestions/abstention, quality, cost and latency; current draft dev cases are not an evaluation score. No paid model or live AI tests have run. T04–T09 real multi-entity journey and failure tests remain pending. Reconsider the sequence only if an independently useful AI experiment can run read-only against frozen fixtures without weakening current core gates; avoid claiming early experiments as acceptance or introducing heavy infrastructure without an actual measured need.

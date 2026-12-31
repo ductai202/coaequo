@@ -35,3 +35,11 @@ P36–P39, P45–P47, P20 and P27; synthetic EN/VI and near-window tests, concur
 ## Reconsider when
 
 Measured required context cannot fit with safe decomposition or provider counters become reliable enough to lower margins; no permission or review weakening.
+
+## Retrospective decision audit (post-Slice 1)
+
+Retrospective engineering rationale; alternatives were not necessarily tested historically. The status and decision above remain unchanged; this is not implementation approval.
+
+**Alternatives and rationale.** Full history maximizes available context but overflows and carries stale/private evidence; sliding windows cheaply truncate but can lose a mandatory ID or contradiction; model summarization compresses but cannot authoritatively preserve exact numbers/negations. Provider counters help settlement, not admission. Deterministic anchor-first packing, window/output reserve, job and tenant budgets achieve bounded authorized evidence at the cost of calibration, reservations and possible abstention; route-specific monetary ownership remains ADR0044.
+
+**Failure modes and proof.** Huge tool response, EN/VI and conflicting near-window inputs must preserve mandatory anchors or abstain before send. Parallel workers, counter error, crash after possible send and resume must enforce original limits with atomic reservation; unknown is retained, overrun visible and affected dispatch paused. Compare measured exact/estimated counts, packing latency, coverage and abstention by frozen input family, not guessed margins. **Observed:** Slice 1 proves deterministic migration and historical approval continuity, not AI context/token budgets; S03-S05/P36-P39/P45-P47 parity and usage tests remain proposed. **Revisit:** Better tokenizer support or failed safe decomposition justifies reviewed calibration/decomposition, never permission weakening. Exact tokenizer/margins pending measurement.

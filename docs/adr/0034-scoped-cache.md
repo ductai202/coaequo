@@ -34,3 +34,11 @@ P42–P43, P20, P25: ACL/version invalidation and near misses; dev threshold, fr
 ## Reconsider when
 
 Cache misses/cost or PostgreSQL load measured as bottleneck; only candidate reuse, never similarity authority.
+
+## Retrospective decision audit (post-Slice 1)
+
+Retrospective engineering rationale; alternatives were not necessarily tested historically. The status and decision above remain unchanged; this is not implementation approval.
+
+**Alternatives and rationale.** Exact candidate reuse saves repeated work when input, authorization and all revisions match but still requires deterministic revalidation; final result caching conflates performance and authority. Semantic answer reuse saves more calls but can hide subtle codes/negations and stale access. Optional semantic candidate-ID seeds retain real retrieval/re-rank and never grant authority. Off is the baseline, valid deployment choice; a separate Redis/store could isolate load but introduces duplicate invalidation/authorization/operations before measured need.
+
+**Failure modes and proof.** Similar queries differ by code 9, negation, ID, tenant, policy or ACL; epoch/version checks and actual retrieval must prevent stale/foreign evidence. Revoke/model switch during hit must fail admission. Compare off/exact/optional seed with matched workload: hit/miss, full-search recall, dangerous false hits, p95/sample count, cost, invalidation delay. No safety breach; no improvement means OFF. **Observed:** S01 no AI cache or pgvector workload/hit-rate proof; ADR0046 and S03/S04/P42-P43 gates pending. **Revisit:** Cache/store/TTL only if measurable and safe; Vectigal cache ownership remains ADR0044.
