@@ -9,12 +9,13 @@ import { LocaleService } from '../../core/locale-service';
 import { allows } from '../../core/permissions';
 import { Command, PagedResource } from '../../core/resource';
 import { SessionApi } from '../../core/session-api';
+import { SourceMetadataComponent } from '../../shared/source-metadata';
 import { ActionDialogComponent } from '../../shared/action-dialog';
 import { BadgeComponent, FeedbackComponent, TableComponent } from '../../shared/feedback';
 
 @Component({
   selector: 'cq-datasets',
-  imports: [RouterLink, FormsModule, ActionDialogComponent, BadgeComponent, FeedbackComponent, TableComponent],
+  imports: [RouterLink, FormsModule, ActionDialogComponent, BadgeComponent, FeedbackComponent, TableComponent, SourceMetadataComponent],
   templateUrl: './datasets.html',
 })
 export class DatasetsComponent {
@@ -43,6 +44,7 @@ export class DatasetsComponent {
       this.refresh();
     });
   }
+  protected selectedConnection(): ConnectionView | undefined { return this.connections.data()?.items.find(connection => connection.id === this.sourceConnectionId); }
   protected canImport(): boolean { return allows(this.session.current()?.allowedActions, 'dataset-import'); }
   protected canResume(snapshot: SnapshotView): boolean { return allows(snapshot.allowedActions, 'resume'); }
   protected refresh(): void {

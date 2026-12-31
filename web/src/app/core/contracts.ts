@@ -1,12 +1,13 @@
 
 import { ActionResource } from './api-client';
 
-export interface ConnectionView extends ActionResource {
+export interface SourceMetadata { sourceSystem?: string | null; entityKind?: string | null; }
+export interface ConnectionView extends ActionResource, SourceMetadata {
   id: string; name: string; kind: string; status: string; version: number; targetNamespace?: string | null;
 }
-export interface SnapshotView extends ActionResource {
+export interface SnapshotView extends ActionResource, SourceMetadata {
   id: string; datasetId: string; status: string; revision: number; sha256?: string | null;
-  read: number; accepted: number; rejected: number; problemCode?: string; createdAt: string;
+  read: number; accepted: number; rejected: number; problemCode?: string; createdAt: string; sourceConnectionId?: string | null;
 }
 export interface DatasetView {
   id: string; name: string; sourceConnectionId: string; latestSnapshot?: SnapshotView | null;
@@ -90,4 +91,61 @@ export interface PlatformItem extends ActionResource {
   id: string; name?: string; displayName?: string; tenantId?: string; state?: string; status?: string;
   kind?: string; version: number; createdAt?: string; updatedAt?: string; reason?: string; correlationId?: string;
   action?: string; happenedAt?: string; actorId?: string; subjectId?: string;
+}
+
+export type ConflictAction = 'Hold' | 'KeepSeparate' | 'SelectVerifiedLink';
+export interface ConflictSummary extends ActionResource {
+  id: string; entityKind: 'learner' | 'course' | 'enrollment'; reasonCode: string;
+  risk: 'Review' | 'High'; state: 'Open' | 'Held' | 'Resolved'; caseVersion: number;
+  evidenceDigest: string; policyRevisionId: string; policyRevision: number; policyDigest: string; isStale: boolean;
+}
+export interface ConflictEvidence {
+  id: string; kind: 'SourceRecord' | 'TargetExportRecord' | 'VerifiedLink'; entityKind: ConflictSummary['entityKind'];
+  sourceSystem?: string | null; sourceConnectionId?: string | null; snapshotId?: string | null; rowNumber?: number | null;
+  recordHash?: string | null; snapshotHash?: string | null; snapshotRevision?: number | null; sourceVersion?: string | number | null;
+  targetId?: string | null; targetVersion?: number | null; identityDisplay?: string | null; fieldCode?: string | null;
+  isSelectable: boolean;
+}
+export interface ConflictDecision {
+  id: string; actorId: string; action: ConflictAction; reason: string; decidedAt: string;
+  expectedCaseVersion: number; caseVersion: number; policyRevisionId: string; policyRevision: number;
+  policyDigest: string; evidenceDigest: string; selectedEvidenceId?: string | null; requiresIndependentApproval: true;
+}
+export interface ConflictDetail extends ConflictSummary { evidence: readonly ConflictEvidence[]; decisions: readonly ConflictDecision[]; decisionsTruncated?: boolean; }
+
+export interface BusinessPolicyPin { revisionId: string; revision: number; digest: string; }
+export interface TypedMappingListItem {
+  id: string; name: string; snapshotId: string; entityKind: 'learner' | 'course' | 'enrollment'; policy: BusinessPolicyPin;
+  revision: number; publishedVersion?: number | null; status: string;
+}
+export interface TypedMappingView extends TypedMappingListItem, ActionResource {
+  snapshotHash: string; snapshotRevision: number; schemaVersion: number; schemaDigest: string; parserVersion: number; sourceConnectionId: string;
+  sourceSystem: string; projectionRevision: number | string; hash?: string | null;
+  sourceFields: readonly { name: string; kind: string; ordinal: number }[]; fields: readonly MappingField[];
+}
+
+export interface BundleCreateMember { snapshotId: string; mappingId?: string; mappingVersion?: number; }
+export interface BundlePlanSummary extends ActionResource {
+  id: string; planShape: 2; state: 'Draft' | 'Validating' | 'Validated'; version: number; createdBy: string; createdAt: string;
+  targetConnectionId: string; namespaceId: string; learnerContract: string; typedContract: string; atomicParentPreconditions: boolean;
+  policyRevisionId: string; policyRevision: number; policyDigest: string; contentHash?: string | null; digestContract: string;
+  total: number; eligible: number; held: number; blocked: number; unchanged: number; duplicate: number; rejected: number; isStale: boolean;
+}
+export interface BundleMember {
+  id: string; datasetId?: string | null; snapshotId: string; sourceConnectionId: string; sourceSystem: string; entityKind: string;
+  inputRole: 'write_input' | 'source_evidence' | 'target_evidence'; snapshotHash: string; snapshotRevision: number; schemaVersion: number;
+  schemaDigest: string; parserVersion: number; projectionRevision: string; mappingId?: string | null; mappingVersion?: number | null;
+  mappingHash?: string | null; accepted: number; rejected: number;
+}
+export interface BundleImpact { entityKind: string; create: number; update: number; unchanged: number; held: number; blocked: number; duplicate: number; rejected: number; total: number; }
+export interface BundlePlanDetail extends BundlePlanSummary { members: readonly BundleMember[]; impact: readonly BundleImpact[]; }
+export interface BundleItem {
+  id: string; memberId: string; sourceRow: number; entityKind: string; state: 'Pending' | 'Held' | 'Blocked' | 'Unchanged' | 'Duplicate';
+  operation: 'create' | 'update' | 'unchanged' | 'none'; reasonCode?: string | null; logicalDigest?: string | null;
+  caseId?: string | null; caseVersion?: number | null; expectedTargetVersion?: number | null; duplicateOfItemId?: string | null;
+}
+export interface BundleDependency {
+  id: string; childItemId: string; parentKind: 'learner' | 'course'; parentItemId?: string | null;
+  referenceType: 'PlannedItem' | 'VerifiedExternalLink' | 'Unresolved'; state: 'WaitingForParent' | 'Verified' | 'Blocked';
+  reasonCode?: string | null; targetVersion?: number | null;
 }

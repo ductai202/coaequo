@@ -1,0 +1,51 @@
+<div class="stage">
+  <section class="panel stack">
+    <div class="split">
+      <h2>{{ i18n.t('conflictFind') }}</h2>
+      <button type="button" (click)="refresh()" [disabled]="list.loading()">{{ i18n.t('refresh') }}</button>
+    </div>
+    <div class="form-grid">
+      <label class="form-field" for="conflict-kind">{{ i18n.t('recordType') }}
+        <select id="conflict-kind" #kindFilter [value]="kind" (change)="setKind(kindFilter.value)">
+          <option value="">{{ i18n.t('conflictAllKinds') }}</option>
+          @for (kind of ['learner', 'course', 'enrollment']; track kind) {
+            <option [value]="kind">{{ i18n.t(entityLabels[kind]) }}</option>
+          }
+        </select>
+      </label>
+      <label class="form-field" for="conflict-state">{{ i18n.t('status') }}
+        <select id="conflict-state" #stateFilter [value]="state" (change)="setState(stateFilter.value)">
+          <option value="">{{ i18n.t('conflictAllStates') }}</option>
+          @for (value of ['Open', 'Held', 'Resolved']; track value) {
+            <option [value]="value">{{ i18n.t(stateLabels[value]) }}</option>
+          }
+        </select>
+      </label>
+    </div>
+    <cq-feedback [working]="list.loading()" [error]="list.error()" [empty]="list.data()?.items?.length === 0" emptyMessage="conflictNoCases" />
+    @if (list.data(); as data) {
+      <div class="stack tight">
+        @for (item of data.items; track item.id) {
+          <article class="panel stack tight">
+            <div class="split">
+              <h3>{{ i18n.t(reasonLabel(item.reasonCode)) }}</h3>
+              <span class="badge" [class.warn]="item.state !== 'Resolved'" [class.ok]="item.state === 'Resolved'">{{ i18n.t(stateLabels[item.state] || 'notAvailable') }}</span>
+            </div>
+            <div class="actions">
+              <span class="badge">{{ i18n.t(entityLabels[item.entityKind] || 'unknownRecordType') }}</span>
+              <span class="badge" [class.warn]="item.risk === 'High'">{{ i18n.t(riskLabels[item.risk] || 'notAvailable') }}</span>
+              @if (item.isStale) { <span class="badge bad">{{ i18n.t('conflictStaleBadge') }}</span> }
+            </div>
+            <code>{{ item.id }}</code>
+            <div class="actions">
+              <a class="button" [routerLink]="['/cases', item.id]" [attr.aria-label]="i18n.t('conflictReviewCase') + ' ' + item.id">{{ i18n.t('conflictReviewCase') }}</a>
+            </div>
+          </article>
+        }
+      </div>
+      @if (data.nextCursor) {
+        <div class="actions"><button type="button" (click)="more()" [disabled]="list.loading()">{{ i18n.t('loadMore') }}</button></div>
+      }
+    }
+  </section>
+</div>

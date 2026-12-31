@@ -15,6 +15,9 @@
               }
             </select>
           </label>
+          @if (selectedConnection(); as selected) {
+            @if (selected.sourceSystem || selected.entityKind) { <div class="form-field"><span>{{ i18n.t('sourceDetails') }}</span><cq-source-metadata [sourceSystem]="selected.sourceSystem" [entityKind]="selected.entityKind" /></div> }
+          }
           <label class="form-field">{{ i18n.t('datasetName') }}<input name="datasetName" [(ngModel)]="datasetName" maxlength="120" required></label>
           <label class="form-field">{{ i18n.t('encoding') }}
             <select name="encoding" [(ngModel)]="encoding"><option value="utf-8">UTF-8</option><option value="windows-1258">Windows-1258</option></select>
@@ -24,6 +27,7 @@
           </label>
           <label class="form-field">{{ i18n.t('csvFile') }}<input #fileInput type="file" name="file" accept=".csv,text/csv" (change)="selectFile($event)" required></label>
         </div>
+        @if (selectedConnection()?.sourceSystem === 'TargetExport') { <p class="notice">{{ i18n.t('targetEvidenceHelp') }}</p> }
         <label class="checkbox"><input type="checkbox" name="hasHeader" [(ngModel)]="hasHeader" required>
           {{ i18n.language() === 'vi' ? 'Dòng đầu tiên chứa tên cột' : 'The first row contains column names' }}
         </label>
@@ -56,7 +60,7 @@
           <thead><tr><th scope="col">{{ i18n.t('dataset') }}</th><th scope="col">{{ i18n.t('snapshot') }}</th><th scope="col">{{ i18n.t('status') }}</th></tr></thead>
           <tbody>@for (dataset of result.items; track dataset.id) {
             <tr><td><a [routerLink]="['/datasets', dataset.id]" [attr.aria-current]="datasetId() === dataset.id ? 'page' : null">{{ dataset.name }}</a></td>
-              <td><code>{{ dataset.latestSnapshot?.id ?? '—' }}</code></td><td><cq-badge [value]="dataset.latestSnapshot?.status" /></td></tr>
+              <td><code>{{ dataset.latestSnapshot?.id ?? '—' }}</code>@if (dataset.latestSnapshot?.sourceSystem || dataset.latestSnapshot?.entityKind) { <br><cq-source-metadata [sourceSystem]="dataset.latestSnapshot?.sourceSystem" [entityKind]="dataset.latestSnapshot?.entityKind" /> }</td><td><cq-badge [value]="dataset.latestSnapshot?.status" /></td></tr>
           }</tbody>
         </table></cq-table>
       }
@@ -73,7 +77,7 @@
           <cq-table [label]="i18n.t('snapshots')"><table>
             <thead><tr><th scope="col">{{ i18n.t('snapshot') }}</th><th scope="col">{{ i18n.t('status') }}</th><th scope="col">{{ i18n.t('rowsRead') }}</th><th scope="col">{{ i18n.t('actions') }}</th></tr></thead>
             <tbody>@for (snapshot of result.items; track snapshot.id) {
-              <tr><td><code>{{ snapshot.id }}</code><br>{{ i18n.date(snapshot.createdAt) }}</td><td><cq-badge [value]="snapshot.status" /></td><td>{{ i18n.number(snapshot.read) }}</td>
+              <tr><td><code>{{ snapshot.id }}</code><br>{{ i18n.date(snapshot.createdAt) }} @if (snapshot.sourceSystem || snapshot.entityKind) { <br><cq-source-metadata [sourceSystem]="snapshot.sourceSystem" [entityKind]="snapshot.entityKind" /> }</td><td><cq-badge [value]="snapshot.status" /></td><td>{{ i18n.number(snapshot.read) }}</td>
                 <td><div class="actions"><a [routerLink]="['/snapshots', snapshot.id, 'profile']">{{ i18n.t('profile') }}</a>
                   @if (canResume(snapshot)) { <cq-action-dialog label="resumeImport" [busy]="resume.busy()" (accepted)="resumeImport(snapshot, $event)" /> }
                 </div></td></tr>

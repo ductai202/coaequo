@@ -1,0 +1,207 @@
+<div class="stage">
+  <div class="actions">
+    <a class="button" routerLink="/mappings">{{ i18n.t('typedLegacyMappings') }}</a>
+    @if (id()) { <a class="button" routerLink="/typed-mappings">{{ i18n.t('typedMappings') }}</a> }
+    <button type="button" (click)="refresh()" [disabled]="command().busy() || currentPolicy.loading() || detail.loading() || list.loading() || profile.loading()">{{ i18n.t('refresh') }}</button>
+  </div>
+  <p class="notice">{{ i18n.t('typedMappingBoundary') }}</p>
+  <cq-feedback [command]="true" [working]="command().busy()" [error]="command().error()" [saved]="command().saved()" />
+  @if (engineer()) {
+    <cq-feedback [working]="currentPolicy.loading()" [error]="currentPolicy.error()" />
+    @if (currentPolicy.data(); as pin) {
+      <section class="panel stack tight">
+        <h2>{{ i18n.t('typedCurrentPolicy') }}</h2>
+        <dl class="fact-grid">
+          <div><dt>{{ i18n.t('version') }}</dt><dd>{{ i18n.number(pin.revision) }}</dd></div>
+          <div><dt>{{ i18n.t('id') }}</dt><dd><code>{{ pin.revisionId }}</code></dd></div>
+          <div><dt>{{ i18n.t('fingerprint') }}</dt><dd><code>{{ pin.digest }}</code></dd></div>
+        </dl>
+      </section>
+    }
+  }
+  @if (!id()) {
+    <section class="panel stack">
+      <h2>{{ i18n.t('typedMappings') }}</h2>
+      <cq-feedback [working]="list.loading()" [error]="list.error()" [empty]="list.data()?.items?.length === 0" emptyMessage="noMappings" />
+      @if (list.data(); as data) {
+        <ul class="queue">
+          @for (entry of data.items; track entry.id) {
+            <li class="split">
+              <a [routerLink]="['/typed-mappings', entry.id]">{{ entry.name }}</a>
+              <span class="badge">{{ i18n.t(entityLabels[entry.entityKind] || 'unknownRecordType') }}</span>
+              <cq-badge [value]="entry.status" />
+            </li>
+          }
+        </ul>
+        @if (data.nextCursor) {
+          <div class="actions"><button type="button" (click)="more()" [disabled]="list.loading()">{{ i18n.t('loadMore') }}</button></div>
+        }
+      }
+    </section>
+    @if (snapshot() && engineer()) {
+      <cq-feedback [working]="profile.loading()" [error]="profile.error()" />
+      @if (profile.data(); as selectedProfile) {
+        <section class="panel stack">
+          <h2>{{ i18n.t('typedCreateMapping') }}</h2>
+          <p><cq-source-metadata [sourceSystem]="selectedProfile.snapshot.sourceSystem" [entityKind]="selectedProfile.snapshot.entityKind" /></p>
+          <dl class="fact-grid">
+            <div><dt>{{ i18n.t('snapshot') }}</dt><dd><a [routerLink]="['/snapshots', selectedProfile.snapshot.id, 'profile']"><code>{{ selectedProfile.snapshot.id }}</code></a></dd></div>
+            <div><dt>{{ i18n.t('status') }}</dt><dd><cq-badge [value]="selectedProfile.snapshot.status" /></dd></div>
+          </dl>
+          @if (!writableProfile(selectedProfile)) { <p class="notice warn">{{ i18n.t('typedWritableOnly') }}</p> }
+          @if (canCreate()) {
+            <form class="stack" (ngSubmit)="create()">
+              <label class="form-field" for="typed-map-name">{{ i18n.t('name') }}
+                <input id="typed-map-name" name="name" [(ngModel)]="name" required maxlength="120" [disabled]="command().busy()" />
+              </label>
+              <div class="actions"><button type="submit" class="primary" [disabled]="!name.trim() || command().busy()">{{ i18n.t('typedCreateMapping') }}</button></div>
+            </form>
+          }
+        </section>
+      }
+    } @else if (engineer()) {
+      <section class="panel stack">
+        <h2>{{ i18n.t('typedCreateMapping') }}</h2>
+        <p>{{ i18n.t('typedChooseSnapshot') }}</p>
+        <div class="actions"><a class="button" routerLink="/datasets">{{ i18n.t('datasets') }}</a></div>
+      </section>
+    }
+  } @else {
+    <cq-feedback [working]="detail.loading()" [error]="detail.error()" />
+    @if (sample.error(); as problem) {
+      @if (problem.status === 401 || problem.status === 403 || problem.status === 404 || problem.status === 409 || problem.status === 412) { <cq-feedback [error]="problem" /> }
+    }
+    @if (detail.data(); as mapping) {
+      <section class="panel stack">
+        <div class="split"><h2>{{ mapping.name }}</h2><cq-badge [value]="mapping.status" /></div>
+        <p><cq-source-metadata [sourceSystem]="mapping.sourceSystem" [entityKind]="mapping.entityKind" /></p>
+        <dl class="fact-grid">
+          <div><dt>{{ i18n.t('snapshot') }}</dt><dd><a [routerLink]="['/snapshots', mapping.snapshotId, 'profile']"><code>{{ mapping.snapshotId }}</code></a></dd></div>
+          <div><dt>{{ i18n.t('version') }}</dt><dd>{{ i18n.number(mapping.revision) }}</dd></div>
+          <div><dt>{{ i18n.t('policy') }}</dt><dd>{{ i18n.number(mapping.policy.revision) }} · <code>{{ mapping.policy.revisionId }}</code></dd></div>
+          @if (mapping.hash) { <div><dt>{{ i18n.t('fingerprint') }}</dt><dd><code>{{ mapping.hash }}</code></dd></div> }
+        </dl>
+        <details>
+          <summary>{{ i18n.t('typedPins') }}</summary>
+          <dl class="fact-grid">
+            <div><dt>{{ i18n.t('conflictSourceConnection') }}</dt><dd><code>{{ mapping.sourceConnectionId }}</code></dd></div>
+            <div><dt>{{ i18n.t('conflictSnapshotVersion') }}</dt><dd>{{ i18n.number(mapping.snapshotRevision) }}</dd></div>
+            <div><dt>{{ i18n.t('conflictSnapshotHash') }}</dt><dd><code>{{ mapping.snapshotHash }}</code></dd></div>
+            <div><dt>{{ i18n.t('schema') }}</dt><dd>{{ mapping.schemaVersion }} · <code>{{ mapping.schemaDigest }}</code></dd></div>
+            <div><dt>{{ i18n.t('typedParserVersion') }}</dt><dd>{{ mapping.parserVersion }}</dd></div>
+            <div><dt>{{ i18n.t('typedProjectionRevision') }}</dt><dd>{{ mapping.projectionRevision }}</dd></div>
+            <div><dt>{{ i18n.t('conflictPolicyDigest') }}</dt><dd><code>{{ mapping.policy.digest }}</code></dd></div>
+          </dl>
+        </details>
+        @if (engineer() && currentPolicy.data() && !samePolicy(mapping.policy, currentPolicy.data())) {
+          <p role="status" class="notice warn">{{ i18n.t('typedPolicyChanged') }}</p>
+        }
+        @if (mapping.status === 'Published') {
+          <p class="notice">{{ i18n.t('typedPublishedBoundary') }}</p>
+        }
+      </section>
+      <div class="queue-layout">
+        <section class="panel stack" aria-labelledby="typed-queue">
+          <h2 id="typed-queue">{{ i18n.t('fieldQueue') }}</h2>
+          <p class="muted">{{ i18n.t('typedSourceVersionHelp') }}</p>
+          <ul class="queue">
+            @for (field of mapping.fields; track field.targetField) {
+              @if (supportedField(mapping, field)) {
+                <li><button type="button" (click)="select(field)" [attr.aria-current]="selected() === field.targetField ? 'true' : null"><code>{{ field.targetField }}</code> <cq-badge [value]="field.status" /></button></li>
+              }
+            }
+          </ul>
+          @if (mapping.fields.length === 0) { <p class="muted">{{ i18n.t('noFields') }}</p> }
+        </section>
+        <section class="panel stack" aria-labelledby="typed-inspector">
+          <h2 id="typed-inspector">{{ i18n.t('fieldInspector') }}</h2>
+          @if (field(mapping); as active) {
+            <div class="split"><h3><code>{{ active.targetField }}</code></h3><cq-badge [value]="active.status" /></div>
+            <dl class="fact-grid">
+              <div><dt>{{ i18n.t('type') }}</dt><dd>{{ i18n.label(active.dataType) }}</dd></div>
+              <div><dt>{{ i18n.t('required') }}</dt><dd>{{ i18n.t(active.required ? 'yes' : 'no') }}</dd></div>
+              <div><dt>{{ i18n.t('ruleOrigin') }}</dt><dd>{{ i18n.t('typedDeterministicRule') }}</dd></div>
+              <div><dt>{{ i18n.t('sourceField') }}</dt><dd><code>{{ active.suggestion?.sourceField || '-' }}</code></dd></div>
+            </dl>
+            <div class="notice">
+              <strong>{{ i18n.t('evidence') }}</strong>
+              @for (line of evidence(active); track $index) { <p>{{ line }}</p> }
+              @if (!evidence(active).length) { <p>{{ i18n.t('notAvailable') }}</p> }
+            </div>
+            @if (candidate(mapping, active); as steps) {
+              <h3>{{ i18n.t('typedCanonicalRule') }}</h3>
+              <ol class="process">
+                @for (step of steps; track $index) {
+                  <li><span class="step-index">{{ $index + 1 }}</span><div>
+                    <code>{{ step.op }}</code>
+                    @if (step.source) { <p><code>{{ step.source }}</code></p> }
+                    @if (step.mode) { <p><code>{{ step.mode }}</code></p> }
+                    @if (step.format) { <p><code>{{ step.format }}</code></p> }
+                    @if (step.table) {
+                      <ul>
+                        @for (pair of entries(step.table); track pair[0]) { <li><code>{{ pair[0] }}</code> → {{ pair[1] }}</li> }
+                      </ul>
+                    }
+                  </div></li>
+                }
+              </ol>
+            } @else { <p class="notice warn">{{ i18n.t('typedRuleUnavailable') }}</p> }
+            @if (active.reason) { <p><strong>{{ i18n.t('reason') }}:</strong> {{ active.reason }}</p> }
+            <div class="actions"><button type="button" (click)="preview(mapping, active)" [disabled]="sample.loading() && sampleKey() === key(mapping, active)">{{ i18n.t('typedCheckSample') }}</button></div>
+            @if (sampleKey() === key(mapping, active)) {
+              <cq-feedback [working]="sample.loading()" [error]="sample.error()" />
+              @if (sample.data(); as result) {
+                <div class="notice" [class.warn]="result.held > 0" aria-live="polite">
+                  <strong>{{ i18n.t('typedSampleOnly') }}</strong>
+                  <p>{{ i18n.t('records') }}: {{ i18n.number(result.sampleCount) }}. {{ i18n.label('ready') }}: {{ i18n.number(result.ready) }}. {{ i18n.t('held') }}: {{ i18n.number(result.held) }}.</p>
+                  @if (result.problemCounts.length) {
+                    <ul>@for (problem of result.problemCounts; track problem.code) { <li>{{ i18n.label(problem.code) }}: {{ i18n.number(problem.count) }}</li> }</ul>
+                  }
+                </div>
+              }
+            }
+
+            @if (canEdit(mapping)) {
+              <form class="stack" (ngSubmit)="save(mapping, active)">
+                <label class="form-field" for="typed-decision">{{ i18n.t('decision') }}
+                  <select id="typed-decision" name="decision" [(ngModel)]="decision" [disabled]="command().busy()">
+                    <option value="">{{ i18n.t('choose') }}</option>
+                    @if (candidate(mapping, active)) {
+                      <option value="Accept">{{ i18n.t('typedAccept') }}</option>
+                      <option value="Change">{{ i18n.t('typedChange') }}</option>
+                    }
+                    <option value="Reject">{{ i18n.t('typedReject') }}</option>
+                    <option value="Defer">{{ i18n.t('typedDefer') }}</option>
+                  </select>
+                </label>
+                @if (decision === 'Change') { <p class="notice">{{ i18n.t('typedChangeHelp') }}</p> }
+                <label class="form-field" for="typed-reason">{{ i18n.t('reason') }}
+                  <textarea id="typed-reason" name="reason" [(ngModel)]="reason" required maxlength="256" [disabled]="command().busy()"></textarea>
+                </label>
+                <div class="actions"><button type="submit" class="primary" [disabled]="!validDecision(mapping, active)">{{ i18n.t('saveDecision') }}</button></div>
+              </form>
+            }
+          } @else { <p class="muted">{{ i18n.t('chooseField') }}</p> }
+        </section>
+      </div>
+      @if (canPublish(mapping)) {
+        <section class="panel stack">
+          <h2>{{ i18n.t('typedPublishMapping') }}</h2>
+          <p>{{ i18n.t('typedPublishedBoundary') }}</p>
+          <div class="actions"><button #publishButton type="button" class="primary" (click)="reviewPublish(mapping, publication, publishButton)" [disabled]="command().busy()">{{ i18n.t('typedPublishMapping') }}</button></div>
+          <dialog #publication aria-labelledby="typed-publish-title" aria-describedby="typed-publish-help" (close)="restoreFocus()">
+            <h2 id="typed-publish-title">{{ i18n.t('typedPublishMapping') }}</h2>
+            <p id="typed-publish-help" class="notice warn">{{ i18n.t('typedPublishedBoundary') }}</p>
+            <label class="form-field" for="typed-publish-reason">{{ i18n.t('reason') }}
+              <textarea id="typed-publish-reason" name="publishReason" [(ngModel)]="publishReason" required maxlength="256"></textarea>
+            </label>
+            <div class="actions">
+              <button type="button" (click)="publication.close()">{{ i18n.t('cancel') }}</button>
+              <button type="button" class="primary" (click)="publish(mapping, publication)" [disabled]="!validReason(publishReason) || command().busy()">{{ i18n.t('confirm') }}</button>
+            </div>
+          </dialog>
+        </section>
+      }
+    }
+  }
+</div>

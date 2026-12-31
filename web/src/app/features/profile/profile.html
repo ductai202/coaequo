@@ -2,6 +2,7 @@
 <div class="stage">
   <div class="actions"><button type="button" (click)="refresh()">{{ i18n.t('refresh') }}</button></div>
   <cq-feedback [working]="profile.loading()" [error]="profile.error()" />
+  @if (policy.error(); as problem) { @if (problem.status === 401 || problem.status === 403) { <cq-feedback [error]="problem" /> } }
   @if (profile.data(); as data) {
     @if (!data.complete || data.snapshot.status !== 'Sealed') {
       <p class="notice warn" role="status">{{ i18n.t('workingSnapshot') }}</p>
@@ -11,6 +12,7 @@
       <dl class="fact-grid">
         <div><dt>{{ i18n.t('id') }}</dt><dd><code>{{ data.snapshot.id }}</code></dd></div>
         <div><dt>{{ i18n.t('created') }}</dt><dd>{{ i18n.date(data.snapshot.createdAt) }}</dd></div>
+        @if (hasTypedSource(data.snapshot)) { <div><dt>{{ i18n.t('sourceDetails') }}</dt><dd><cq-source-metadata [sourceSystem]="data.snapshot.sourceSystem" [entityKind]="data.snapshot.entityKind" /></dd></div> }
         @if (data.snapshot.sha256) { <div><dt>{{ i18n.t('fingerprint') }}</dt><dd><code>{{ data.snapshot.sha256 }}</code></dd></div> }
       </dl>
       <div class="actions"><a class="button" [routerLink]="['/datasets', data.snapshot.datasetId]">{{ i18n.t('datasets') }}</a></div>
@@ -44,6 +46,12 @@
         </table></cq-table>
       }
     </section>
+    @if (hasTypedSource(data.snapshot)) {
+      @if (eligibleTyped(data)) {
+        <cq-feedback [working]="policy.loading()" [error]="policy.error()" />
+        @if (canMapTyped(data)) { <div class="actions"><a class="button primary" routerLink="/typed-mappings" [queryParams]="{ snapshotId: data.snapshot.id }">{{ i18n.t('typedCreateMapping') }}</a></div> }
+      } @else { <p class="notice" role="status">{{ i18n.t('typedMappingUnavailable') }}</p> }
+    }
     @if (canMap(data)) {
       <div class="actions"><a class="button primary" routerLink="/mappings" [queryParams]="{ snapshotId: data.snapshot.id }">{{ i18n.t('newMapping') }}</a></div>
     }

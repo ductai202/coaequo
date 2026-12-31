@@ -34,6 +34,7 @@ const stateLabels: Record<string, [string, string]> = {
   deferred: ['Deferred', 'Đã hoãn'], unresolved: ['Unresolved', 'Chưa xử lý'],
   missing: ['Missing', 'Thiếu'], duplicate: ['Duplicate', 'Trùng lặp'],
   stale: ['Stale', 'Đã cũ'], unauthorized: ['Unauthorized', 'Không có quyền'],
+  steward: ['Data steward', 'Người quản trị dữ liệu'],
   operator: ['Operator', 'Vận hành'], engineer: ['Engineer', 'Kỹ sư'],
   approver: ['Approver', 'Người duyệt'], auditor: ['Auditor', 'Kiểm toán'],
   tenantadmin: ['Tenant administrator', 'Quản trị đơn vị'], platformadmin: ['Platform administrator', 'Quản trị nền tảng'],

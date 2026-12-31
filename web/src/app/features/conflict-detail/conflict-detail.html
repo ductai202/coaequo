@@ -1,0 +1,156 @@
+<div class="stage">
+  <div class="actions">
+    <a class="button" routerLink="/conflicts">{{ i18n.t('conflicts') }}</a>
+    <button type="button" (click)="refresh()" [disabled]="detail.loading() || change().busy()">{{ i18n.t('refresh') }}</button>
+  </div>
+  <cq-feedback [working]="detail.loading()" [error]="detail.error()" />
+  <cq-feedback [command]="true" [working]="change().busy()" [error]="change().error()" [saved]="change().saved()" />
+  @if (detail.data(); as item) {
+    <p class="notice">{{ i18n.t('conflictManualOnly') }}</p>
+    @if (item.isStale !== false) {
+      <p class="notice warn" role="status">{{ i18n.t('conflictStaleHelp') }}</p>
+    }
+    <section class="panel stack">
+      <div class="split">
+        <h2>{{ i18n.t('conflictWhy') }}</h2>
+        <span class="badge" [class.warn]="item.state !== 'Resolved'" [class.ok]="item.state === 'Resolved'">{{ i18n.t(stateLabels[item.state] || 'notAvailable') }}</span>
+      </div>
+      <h3>{{ i18n.t(reasonLabel(item.reasonCode)) }}</h3>
+      <dl class="fact-grid">
+        <div><dt>{{ i18n.t('conflictCaseRef') }}</dt><dd><code>{{ item.id }}</code></dd></div>
+        <div><dt>{{ i18n.t('recordType') }}</dt><dd>{{ i18n.t(entityLabels[item.entityKind] || 'unknownRecordType') }}</dd></div>
+        <div><dt>{{ i18n.t('conflictRisk') }}</dt><dd>{{ i18n.t(riskLabels[item.risk] || 'notAvailable') }}</dd></div>
+        <div><dt>{{ i18n.t('conflictReasonCode') }}</dt><dd><code>{{ item.reasonCode }}</code></dd></div>
+        <div><dt>{{ i18n.t('conflictCaseVersion') }}</dt><dd>{{ i18n.number(item.caseVersion) }}</dd></div>
+        <div><dt>{{ i18n.t('policy') }}</dt><dd>{{ i18n.number(item.policyRevision) }} · <code>{{ item.policyRevisionId }}</code></dd></div>
+      </dl>
+      <details>
+        <summary>{{ i18n.t('conflictPins') }}</summary>
+        <dl class="fact-grid">
+          <div><dt>{{ i18n.t('conflictPolicyDigest') }}</dt><dd><code>{{ item.policyDigest }}</code></dd></div>
+          <div><dt>{{ i18n.t('conflictEvidenceDigest') }}</dt><dd><code>{{ item.evidenceDigest }}</code></dd></div>
+        </dl>
+      </details>
+    </section>
+
+    <section class="panel stack" aria-labelledby="comparison-title">
+      <h2 id="comparison-title">{{ i18n.t('conflictCompare') }}</h2>
+      <p class="muted">{{ i18n.t('conflictEvidenceHelp') }}</p>
+      @if (!item.evidence?.length) {
+        <p class="notice warn">{{ i18n.t('conflictNoEvidence') }}</p>
+      } @else {
+        <div class="grid-2">
+          @for (ref of item.evidence; track ref.id) {
+            <article class="panel stack tight">
+              <div class="split">
+                <h3>{{ i18n.t(evidenceLabels[ref.kind] || 'notAvailable') }}</h3>
+                @if (ref.kind === 'VerifiedLink' && ref.isSelectable === true) { <span class="badge ok">{{ i18n.t('conflictLinkSelectable') }}</span> }
+                @if (ref.kind === 'VerifiedLink' && ref.isSelectable !== true) { <span class="badge warn">{{ i18n.t('conflictLinkNotSelectable') }}</span> }
+              </div>
+              @if (ref.identityDisplay) { <p>{{ ref.identityDisplay }}</p> }
+              @if (ref.sourceSystem) { <cq-source-metadata [sourceSystem]="ref.sourceSystem" [entityKind]="ref.entityKind" /> }
+              <dl class="fact-grid">
+                <div><dt>{{ i18n.t('conflictEvidenceRef') }}</dt><dd><code>{{ ref.id }}</code></dd></div>
+                @if (ref.sourceConnectionId) { <div><dt>{{ i18n.t('conflictSourceConnection') }}</dt><dd><code>{{ ref.sourceConnectionId }}</code></dd></div> }
+                @if (ref.snapshotId) { <div><dt>{{ i18n.t('snapshot') }}</dt><dd><code>{{ ref.snapshotId }}</code></dd></div> }
+                @if (ref.rowNumber != null) { <div><dt>{{ i18n.t('conflictRow') }}</dt><dd>{{ i18n.number(ref.rowNumber) }}</dd></div> }
+                @if (ref.snapshotRevision != null) { <div><dt>{{ i18n.t('conflictSnapshotVersion') }}</dt><dd>{{ i18n.number(ref.snapshotRevision) }}</dd></div> }
+                @if (ref.sourceVersion != null) { <div><dt>{{ i18n.t('conflictSourceVersion') }}</dt><dd>{{ ref.sourceVersion }}</dd></div> }
+                @if (ref.targetId) { <div><dt>{{ i18n.t('conflictTargetId') }}</dt><dd><code>{{ ref.targetId }}</code></dd></div> }
+                @if (ref.targetVersion != null) { <div><dt>{{ i18n.t('conflictTargetVersion') }}</dt><dd>{{ i18n.number(ref.targetVersion) }}</dd></div> }
+                @if (ref.fieldCode) { <div><dt>{{ i18n.t('conflictField') }}</dt><dd><code>{{ ref.fieldCode }}</code></dd></div> }
+              </dl>
+              @if (ref.recordHash || ref.snapshotHash) {
+                <details>
+                  <summary>{{ i18n.t('fingerprint') }}</summary>
+                  <dl class="fact-grid">
+                    @if (ref.recordHash) { <div><dt>{{ i18n.t('conflictRecordHash') }}</dt><dd><code>{{ ref.recordHash }}</code></dd></div> }
+                    @if (ref.snapshotHash) { <div><dt>{{ i18n.t('conflictSnapshotHash') }}</dt><dd><code>{{ ref.snapshotHash }}</code></dd></div> }
+                  </dl>
+                </details>
+              }
+            </article>
+          }
+        </div>
+      }
+    </section>
+
+    @if (actions(item); as available) {
+      @if (available.length) {
+        <section class="panel stack">
+          <h2>{{ i18n.t('conflictDecide') }}</h2>
+          <p>{{ i18n.t('conflictDecisionHelp') }}</p>
+          <form class="stack" (ngSubmit)="review(item, confirmation, reviewButton)">
+            <fieldset class="stack tight" [disabled]="change().busy()">
+              <legend>{{ i18n.t('decision') }}</legend>
+              @for (choice of available; track choice) {
+                <label class="checkbox">
+                  <input type="radio" name="disposition" [value]="choice" [checked]="action === choice" (change)="select(choice)" />
+                  {{ i18n.t(actionLabels[choice]) }}
+                </label>
+              }
+            </fieldset>
+            @if (action === 'SelectVerifiedLink') {
+              <label class="form-field" for="verified-evidence">{{ i18n.t('conflictVerifiedEvidence') }}
+                <select id="verified-evidence" name="verifiedEvidence" [(ngModel)]="selectedEvidenceId" [disabled]="change().busy()">
+                  <option value="">{{ i18n.t('conflictSelectPlaceholder') }}</option>
+                  @for (ref of choices(item); track ref.id) {
+                    <option [value]="ref.id">{{ ref.targetId || ref.identityDisplay || ref.id }} ({{ ref.id }})</option>
+                  }
+                </select>
+              </label>
+            }
+            <label class="form-field" for="conflict-reason">{{ i18n.t('reason') }}
+              <textarea id="conflict-reason" name="reason" [(ngModel)]="reason" maxlength="256" required [disabled]="change().busy()"></textarea>
+            </label>
+            <p class="notice warn">{{ i18n.t('conflictNoTargetWrite') }}</p>
+            <div class="actions"><button #reviewButton type="submit" class="primary" [disabled]="!valid(item)">{{ i18n.t('conflictReviewDecision') }}</button></div>
+          </form>
+          <dialog #confirmation aria-labelledby="conflict-confirm-title" aria-describedby="conflict-confirm-help" (close)="restoreFocus()">
+            <h2 id="conflict-confirm-title">{{ i18n.t('conflictReviewDecision') }}</h2>
+            <p class="notice warn" id="conflict-confirm-help">{{ i18n.t('conflictNoTargetWrite') }}</p>
+            @if (action) { <p><strong>{{ i18n.t(actionLabels[action]) }}</strong></p> }
+            @if (selectedEvidenceId) { <p><code>{{ selectedEvidenceId }}</code></p> }
+            <p style="overflow-wrap:anywhere">{{ reason.trim() }}</p>
+            <div class="actions">
+              <button type="button" (click)="confirmation.close()">{{ i18n.t('cancel') }}</button>
+              <button type="button" class="primary" [disabled]="!valid(item)" (click)="submit(item, confirmation)">{{ i18n.t('conflictSaveDecision') }}</button>
+            </div>
+          </dialog>
+        </section>
+      } @else {
+        <p class="notice" role="status">{{ i18n.t('conflictReadOnly') }}</p>
+      }
+    }
+    @if (item.decisions?.length || item.decisionsTruncated) {
+      <section class="panel stack">
+        <h2>{{ i18n.t('conflictDecisionHistory') }}</h2>
+        @if (item.decisionsTruncated) { <p class="notice">{{ i18n.t('conflictHistoryTruncated') }}</p> }
+        @for (decision of item.decisions; track decision.id) {
+          <article class="panel stack tight">
+            <h3>{{ i18n.t(actionLabels[decision.action] || 'notAvailable') }}</h3>
+            <p>{{ decision.reason }}</p>
+            <dl class="fact-grid">
+              <div><dt>{{ i18n.t('conflictDecisionRef') }}</dt><dd><code>{{ decision.id }}</code></dd></div>
+              <div><dt>{{ i18n.t('actor') }}</dt><dd><code>{{ decision.actorId }}</code></dd></div>
+              <div><dt>{{ i18n.t('timestamp') }}</dt><dd>{{ i18n.date(decision.decidedAt) }}</dd></div>
+              <div><dt>{{ i18n.t('conflictCaseVersion') }}</dt><dd>{{ i18n.number(decision.expectedCaseVersion) }} → {{ i18n.number(decision.caseVersion) }}</dd></div>
+              <div><dt>{{ i18n.t('policy') }}</dt><dd>{{ i18n.number(decision.policyRevision) }} · <code>{{ decision.policyRevisionId }}</code></dd></div>
+              @if (decision.selectedEvidenceId) { <div><dt>{{ i18n.t('conflictEvidenceRef') }}</dt><dd><code>{{ decision.selectedEvidenceId }}</code></dd></div> }
+            </dl>
+            @if (decision.requiresIndependentApproval) {
+              <p class="notice">{{ i18n.t('conflictIndependentApproval') }}</p>
+            }
+            <details>
+              <summary>{{ i18n.t('conflictPins') }}</summary>
+              <dl class="fact-grid">
+                <div><dt>{{ i18n.t('conflictPolicyDigest') }}</dt><dd><code>{{ decision.policyDigest }}</code></dd></div>
+                <div><dt>{{ i18n.t('conflictEvidenceDigest') }}</dt><dd><code>{{ decision.evidenceDigest }}</code></dd></div>
+              </dl>
+            </details>
+          </article>
+        }
+      </section>
+    }
+  }
+</div>

@@ -6,6 +6,7 @@ import { MessageKey } from './locale-service';
 
 export interface Page<T> { readonly items: readonly T[]; readonly nextCursor?: string | null; }
 export interface ActionResource { readonly allowedActions?: readonly string[] | null; }
+export interface BundleLimit { memberCount: number; rowCount: number; byteCount: number; maxMembers: number; maxRows: number; maxBytes: number; }
 export interface Problem {
   readonly status: number;
   readonly key: MessageKey;
@@ -13,22 +14,39 @@ export interface Problem {
   readonly correlationId?: string;
   readonly existingSnapshotId?: string;
   readonly existingDatasetId?: string;
+  readonly bundleLimit?: BundleLimit;
 }
 function textRef(input: unknown): string | undefined {
   return typeof input === 'string' && /^[\w.:/-]{1,128}$/.test(input) ? input : undefined;
 }
+function readBundleLimit(body: Record<string, unknown> | null): BundleLimit | undefined {
+  if (body?.['code'] !== 'bundle_validation_cap_exceeded') return undefined;
+  const keys = ['memberCount','rowCount','byteCount','maxMembers','maxRows','maxBytes'] as const;
+  if (!keys.every(k => typeof body[k] === 'number' && Number.isSafeInteger(body[k]) && (body[k] as number) >= 0)) return undefined;
+  return { memberCount: body['memberCount'] as number, rowCount: body['rowCount'] as number, byteCount: body['byteCount'] as number,
+    maxMembers: body['maxMembers'] as number, maxRows: body['maxRows'] as number, maxBytes: body['maxBytes'] as number };
+}
 export function problemFrom(error: unknown): Problem {
   if (error instanceof HttpErrorResponse) {
-    const key: MessageKey = ({
+    const body = error.error as Record<string, unknown> | null;
+    const typed = error.url?.includes('/api/v1/typed-mappings') === true;
+    const key: MessageKey = body?.['code'] === 'typed_snapshot_requires_v2' ? 'typedMappingUnavailable' :
+      body?.['code'] === 'bundle_validation_cap_exceeded' ? 'bundleCapExceeded' :
+      ['bundle_plan_changed','bundle_scope_changed','bundle_input_invalid'].includes(String(body?.['code'] ?? '')) ? 'bundleScopeChanged' :
+      body?.['code'] === 'business_policy_required' ? 'typedPolicyRequired' :
+      typed && ['policy_revision_changed','mapping_revision_conflict','snapshot_scope_changed'].includes(String(body?.['code'] ?? '')) ? 'typedMappingStale' :
+      typed && ['mapping_target_field_invalid','typed_mapping_pipeline_invalid'].includes(String(body?.['code'] ?? '')) ? 'typedRuleInvalid' :
+      typed && body?.['code'] === 'required_mapping_unresolved' ? 'typedFieldsUnresolved' :
+      body?.['code'] === 'typed_source_evidence_only' ? 'typedWritableOnly' :
+      ['conflict_case_changed', 'conflict_policy_changed', 'conflict_evidence_changed', 'verified_link_required'].includes(String(body?.['code'] ?? '')) ? 'conflictDecisionStale' : ({
       400: 'invalid', 401: 'sessionRequired', 403: 'forbidden', 404: 'missing',
       409: 'stale', 412: 'stale', 422: 'invalid', 429: 'rateLimited',
     } as Record<number, MessageKey>)[error.status] ?? 'serverUnavailable';
-    const body = error.error as Record<string, unknown> | null;
     return {
       status: error.status, key, code: textRef(body?.['code']),
       correlationId: textRef(body?.['correlationId'] ?? error.headers.get('x-request-id')),
       existingSnapshotId: textRef(body?.['existingSnapshotId']),
-      existingDatasetId: textRef(body?.['existingDatasetId'])
+      existingDatasetId: textRef(body?.['existingDatasetId']), bundleLimit: readBundleLimit(body)
     };
   }
   return { status: 0, key: 'serverUnavailable' };

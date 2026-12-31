@@ -14,9 +14,9 @@ type NavGroup = { title: MessageKey; links: NavLink[] };
 const tenantNav: NavGroup[] = [
   { title: 'prepare', links: [
     { label: 'overview', route: '/overview' }, { label: 'connections', route: '/connections' },
-    { label: 'datasets', route: '/datasets' }, { label: 'mapping', route: '/mappings' },
+    { label: 'datasets', route: '/datasets' }, { label: 'mapping', route: '/mappings' }, { label: 'typedMappings', route: '/typed-mappings' },
   ] },
-  { title: 'review', links: [{ label: 'plans', route: '/plans' }, { label: 'approvals', route: '/approvals' }] },
+  { title: 'review', links: [{ label: 'plans', route: '/plans' }, { label: 'bundlePlans', route: '/bundle-plans' }, { label: 'approvals', route: '/approvals' }, { label: 'conflicts', route: '/conflicts' }] },
   { title: 'operate', links: [{ label: 'audit', route: '/audit' }] },
   { title: 'administer', links: [{ label: 'members', route: '/members' }] },
 ];

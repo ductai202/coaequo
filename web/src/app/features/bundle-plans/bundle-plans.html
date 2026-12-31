@@ -1,0 +1,253 @@
+<div class="stage">
+  <div class="actions">
+    <a class="button" routerLink="/plans">{{ i18n.t('bundleLegacyPlans') }}</a>
+    @if (id()) { <a class="button" routerLink="/bundle-plans">{{ i18n.t('bundlePlans') }}</a> }
+    <button type="button" (click)="refresh()" [disabled]="command().busy() || detail.loading() || plans.loading() || policy.loading()">{{ i18n.t('refresh') }}</button>
+  </div>
+  <p class="notice warn">{{ i18n.t('bundleBoundary') }}</p>
+  <cq-feedback [command]="true" [working]="command().busy()" [error]="command().error()" [saved]="command().saved()" />
+  @if (command().error()?.bundleLimit; as limit) {
+    <section class="panel stack tight" aria-labelledby="bundle-cap-title">
+      <h2 id="bundle-cap-title">{{ i18n.t('bundleCapAccounting') }}</h2>
+      <dl class="fact-grid">
+        <div><dt>{{ i18n.t('bundleMembers') }}</dt><dd>{{ i18n.number(limit.memberCount) }} / {{ i18n.number(limit.maxMembers) }}</dd></div>
+        <div><dt>{{ i18n.t('records') }}</dt><dd>{{ i18n.number(limit.rowCount) }} / {{ i18n.number(limit.maxRows) }}</dd></div>
+        <div><dt>{{ i18n.t('bundleBytes') }}</dt><dd>{{ i18n.number(limit.byteCount) }} / {{ i18n.number(limit.maxBytes) }}</dd></div>
+      </dl>
+    </section>
+  }
+  @if (engineer()) {
+    @if (policy.error()?.code === 'business_policy_required') { <p class="notice warn" role="alert">{{ i18n.t('bundlePolicyRequired') }}</p> } @else { <cq-feedback [working]="policy.loading()" [error]="policy.error()" /> }
+    @if (policy.data(); as pin) {
+      <section class="panel stack tight">
+        <h2>{{ i18n.t('typedCurrentPolicy') }}</h2>
+        <dl class="fact-grid">
+          <div><dt>{{ i18n.t('version') }}</dt><dd>{{ i18n.number(pin.revision) }}</dd></div>
+          <div><dt>{{ i18n.t('id') }}</dt><dd><code>{{ pin.revisionId }}</code></dd></div>
+          <div><dt>{{ i18n.t('fingerprint') }}</dt><dd><code>{{ pin.digest }}</code></dd></div>
+        </dl>
+      </section>
+    }
+  }
+  @if (!id()) {
+    <section class="panel stack">
+      <h2>{{ i18n.t('bundlePlans') }}</h2>
+      <cq-feedback [working]="plans.loading()" [error]="plans.error()" [empty]="plans.data()?.items?.length === 0" emptyMessage="noPlans" />
+      @if (plans.data(); as data) {
+        <ul class="queue">
+          @for (plan of data.items; track plan.id) {
+            <li class="split"><a [routerLink]="['/bundle-plans', plan.id]"><code>{{ plan.id }}</code></a>
+              @if (plan.state === 'Validated') { <span class="badge">{{ i18n.t('bundleRecordedValidation') }}</span> } @else { <cq-badge [value]="plan.state" /> } @if (plan.isStale) { <span class="badge warn">{{ i18n.t('conflictStaleBadge') }}</span> }
+            </li>
+          }
+        </ul>
+        @if (data.nextCursor) { <div class="actions"><button type="button" (click)="more('plans')" [disabled]="plans.loading()">{{ i18n.t('loadMore') }}</button></div> }
+      }
+    </section>
+    @if (canCreate()) {
+      <section class="panel stack">
+        <h2>{{ i18n.t('bundleCreate') }}</h2>
+        <p>{{ i18n.t('bundleCreateGuide') }}</p>
+        <p class="notice">{{ i18n.t('bundleCapHelp') }}</p>
+        <cq-feedback [working]="connections.loading() || datasets.loading() || mappings.loading()" [error]="connections.error() ?? datasets.error() ?? mappings.error()" />
+        @if (canPrepare()) {
+          <form class="stack" (ngSubmit)="create()">
+            <label class="form-field" for="bundle-destination">{{ i18n.t('destination') }}
+              <select id="bundle-destination" name="destination" [(ngModel)]="connectionId" [disabled]="command().busy()" required>
+                <option value="">{{ i18n.t('choose') }}</option>
+                @for (target of targets(); track target.id) { <option [value]="target.id">{{ target.name }}</option> }
+              </select>
+            </label>
+            <h3>{{ i18n.t('bundleSelectMembers') }}</h3>
+            @for (dataset of sources(); track dataset.id) {
+              <article class="panel stack tight">
+                <div class="split"><h3>{{ dataset.name }}</h3>
+                  <span class="badge">{{ i18n.t(dataset.latestSnapshot.sourceSystem === 'LegacyTms' ? 'bundleWriteInput' : dataset.latestSnapshot.sourceSystem === 'LegacyLms' ? 'bundleSourceEvidence' : 'bundleTargetEvidence') }}</span>
+                </div>
+                <cq-source-metadata [sourceSystem]="dataset.latestSnapshot.sourceSystem" [entityKind]="dataset.latestSnapshot.entityKind" />
+                <p class="muted">{{ i18n.t('records') }}: {{ i18n.number(dataset.latestSnapshot.read) }}</p>
+                @if (dataset.latestSnapshot.sourceSystem === 'LegacyTms') {
+                  @if (mappingOptions(dataset.latestSnapshot).length) {
+                    <label class="form-field" [attr.for]="'bundle-map-' + dataset.id">{{ i18n.t('bundlePublishedMappingFor') }} {{ dataset.name }}
+                      <select [id]="'bundle-map-' + dataset.id" #mapping [value]="selectedMappings.get(dataset.id) || ''" (change)="chooseMapping(dataset.id,mapping.value)" [disabled]="command().busy()">
+                        <option value="">{{ i18n.t('bundleDoNotInclude') }}</option>
+                        @for (map of mappingOptions(dataset.latestSnapshot); track map.id) { <option [value]="map.id">{{ map.name }} (v{{ map.publishedVersion }})</option> }
+                      </select>
+                    </label>
+                  } @else { <p class="notice warn">{{ i18n.t('bundleNoCurrentMapping') }}</p><a class="button" [routerLink]="['/snapshots', dataset.latestSnapshot.id,'profile']">{{ i18n.t('profile') }}</a> }
+                } @else {
+                  <label class="checkbox">
+                    <input type="checkbox" #evidence [checked]="selectedEvidence.has(dataset.id)" (change)="chooseEvidence(dataset.id, evidence.checked)" [disabled]="command().busy()" />
+                    {{ i18n.t('bundleInclude') }} {{ dataset.name }}
+                  </label>
+                  <p class="muted">{{ i18n.t('bundleEvidenceHelp') }}</p>
+                }
+              </article>
+            } @empty { <p class="muted">{{ i18n.t('bundleNoSources') }}</p> }
+            <div class="actions">
+              @if (connections.data()?.nextCursor) { <button type="button" (click)="more('connections')" [disabled]="connections.loading() || command().busy()">{{ i18n.t('loadMore') }}: {{ i18n.t('connections') }}</button> }
+              @if (datasets.data()?.nextCursor) { <button type="button" (click)="more('datasets')" [disabled]="datasets.loading() || command().busy()">{{ i18n.t('loadMore') }}: {{ i18n.t('datasets') }}</button> }
+              @if (mappings.data()?.nextCursor) { <button type="button" (click)="more('mappings')" [disabled]="mappings.loading() || command().busy()">{{ i18n.t('loadMore') }}: {{ i18n.t('typedMappings') }}</button> }
+            </div>
+            <dl class="fact-grid">
+              <div><dt>{{ i18n.t('bundleMembers') }}</dt><dd>{{ i18n.number(selected().length) }} / {{ i18n.number(maxMembers) }}</dd></div>
+              <div><dt>{{ i18n.t('records') }}</dt><dd>{{ i18n.number(countRows()) }} / {{ i18n.number(maxRows) }}</dd></div>
+            </dl>
+            @if (overLimit()) { <p role="status" class="notice warn">{{ i18n.t('bundleCapExceeded') }}</p> }
+            <div class="actions"><button type="submit" class="primary" [disabled]="!validSelection()">{{ i18n.t('bundleCreate') }}</button></div>
+          </form>
+        }
+      </section>
+    }
+  } @else {
+    <cq-feedback [working]="detail.loading()" [error]="detail.error()" />
+    @if (!detail.data()) { <cq-feedback [error]="items.error() ?? dependencies.error()" /> }
+    @if (detail.data(); as plan) {
+      @if (stale(plan)) { <p role="status" class="notice warn">{{ i18n.t('bundleStaleHelp') }}</p> }
+      <section class="panel stack">
+        <div class="split"><h2>{{ i18n.t('bundleScope') }}</h2><cq-badge [value]="plan.state" /></div>
+        <dl class="fact-grid">
+          <div><dt>{{ i18n.t('id') }}</dt><dd><code>{{ plan.id }}</code></dd></div>
+          <div><dt>{{ i18n.t('version') }}</dt><dd>{{ i18n.number(plan.version) }}</dd></div>
+          <div><dt>{{ i18n.t('destination') }}</dt><dd><code>{{ plan.targetConnectionId }}</code></dd></div>
+          <div><dt>{{ i18n.t('bundleNamespace') }}</dt><dd><code>{{ plan.namespaceId }}</code></dd></div>
+          <div><dt>{{ i18n.t('policy') }}</dt><dd>{{ i18n.number(plan.policyRevision) }} · <code>{{ plan.policyRevisionId }}</code></dd></div>
+          <div><dt>{{ i18n.t('actor') }}</dt><dd><code>{{ plan.createdBy }}</code></dd></div>
+          @if (plan.contentHash) { <div><dt>{{ i18n.t('bundleLogicalDigest') }}</dt><dd><code>{{ plan.contentHash }}</code></dd></div> }
+        </dl>
+        <details><summary>{{ i18n.t('bundleContracts') }}</summary>
+          <dl class="fact-grid">
+            <div><dt>{{ i18n.t('entityLearners') }}</dt><dd><code>{{ plan.learnerContract }}</code></dd></div>
+            <div><dt>{{ i18n.t('bundleTypedContract') }}</dt><dd><code>{{ plan.typedContract }}</code></dd></div>
+            <div><dt>{{ i18n.t('bundleParentAtomic') }}</dt><dd>{{ i18n.t(plan.atomicParentPreconditions ? 'yes' : 'no') }}</dd></div>
+            <div><dt>{{ i18n.t('bundleLogicalContract') }}</dt><dd><code>{{ plan.digestContract }}</code></dd></div>
+            <div><dt>{{ i18n.t('conflictPolicyDigest') }}</dt><dd><code>{{ plan.policyDigest }}</code></dd></div>
+          </dl>
+        </details>
+        @if (canValidate(plan)) { <div class="actions"><button type="button" class="primary" (click)="validate(plan)" [disabled]="command().busy()">{{ i18n.t('bundleValidate') }}</button></div> }
+      </section>
+      <section class="panel stack">
+        <h2>{{ i18n.t('bundlePinnedMembers') }}</h2>
+        @for (member of plan.members; track member.id) {
+          <article class="panel stack tight">
+            <div class="split"><cq-source-metadata [sourceSystem]="member.sourceSystem" [entityKind]="member.entityKind" />
+              <span class="badge">{{ i18n.t(roleLabels[member.inputRole] || 'notAvailable') }}</span>
+            </div>
+            <dl class="fact-grid">
+              <div><dt>{{ i18n.t('snapshot') }}</dt><dd><a [routerLink]="['/snapshots',member.snapshotId,'profile']"><code>{{ member.snapshotId }}</code></a></dd></div>
+              <div><dt>{{ i18n.t('bundleMemberRef') }}</dt><dd><code>{{ member.id }}</code></dd></div>
+              @if (member.mappingId) { <div><dt>{{ i18n.t('mappingVersion') }}</dt><dd><a [routerLink]="['/typed-mappings',member.mappingId]"><code>{{ member.mappingId }}</code></a> · v{{ member.mappingVersion }}</dd></div> }
+              <div><dt>{{ i18n.t('rowsAccepted') }}</dt><dd>{{ i18n.number(member.accepted) }}</dd></div>
+              <div><dt>{{ i18n.t('rowsRejected') }}</dt><dd>{{ i18n.number(member.rejected) }}</dd></div>
+            </dl>
+            <details><summary>{{ i18n.t('typedPins') }}</summary>
+              <dl class="fact-grid">
+                @if (member.datasetId) { <div><dt>{{ i18n.t('datasets') }}</dt><dd><code>{{ member.datasetId }}</code></dd></div> }
+                <div><dt>{{ i18n.t('conflictSourceConnection') }}</dt><dd><code>{{ member.sourceConnectionId }}</code></dd></div>
+                <div><dt>{{ i18n.t('conflictSnapshotVersion') }}</dt><dd>{{ i18n.number(member.snapshotRevision) }}</dd></div>
+                <div><dt>{{ i18n.t('conflictSnapshotHash') }}</dt><dd><code>{{ member.snapshotHash }}</code></dd></div>
+                <div><dt>{{ i18n.t('schema') }}</dt><dd>{{ member.schemaVersion }} · <code>{{ member.schemaDigest }}</code></dd></div>
+                <div><dt>{{ i18n.t('typedParserVersion') }}</dt><dd>{{ member.parserVersion }}</dd></div>
+                <div><dt>{{ i18n.t('typedProjectionRevision') }}</dt><dd>{{ member.projectionRevision }}</dd></div>
+                @if (member.mappingHash) { <div><dt>{{ i18n.t('fingerprint') }}</dt><dd><code>{{ member.mappingHash }}</code></dd></div> }
+              </dl>
+            </details>
+          </article>
+        }
+      </section>
+      @if (plan.state === 'Validated') {
+        <section class="panel stack">
+          <h2>{{ i18n.t('bundleImpact') }}</h2>
+          <p class="muted">{{ i18n.t('bundleCandidateHelp') }}</p>
+          <dl class="fact-grid">
+            <div><dt>{{ i18n.t('records') }}</dt><dd class="metric">{{ i18n.number(plan.total) }}</dd></div>
+            <div><dt>{{ i18n.t('bundleCandidates') }}</dt><dd class="metric">{{ i18n.number(plan.eligible) }}</dd></div>
+            <div><dt>{{ i18n.t('held') }}</dt><dd class="metric">{{ i18n.number(plan.held) }}</dd></div>
+            <div><dt>{{ i18n.t('bundleBlocked') }}</dt><dd class="metric">{{ i18n.number(plan.blocked) }}</dd></div>
+            <div><dt>{{ i18n.t('bundleUnchanged') }}</dt><dd>{{ i18n.number(plan.unchanged) }}</dd></div>
+            <div><dt>{{ i18n.t('bundleDuplicate') }}</dt><dd>{{ i18n.number(plan.duplicate) }}</dd></div>
+            <div><dt>{{ i18n.t('rowsRejected') }}</dt><dd>{{ i18n.number(plan.rejected) }}</dd></div>
+          </dl>
+          <div class="grid-2">
+            @for (row of plan.impact; track row.entityKind) {
+              <article class="panel stack tight">
+                <h3>{{ i18n.t(entityLabels[row.entityKind] || 'unknownRecordType') }}</h3>
+                <dl class="fact-grid">
+                  <div><dt>{{ i18n.t('bundleCreateCandidate') }}</dt><dd>{{ i18n.number(row.create) }}</dd></div>
+                  <div><dt>{{ i18n.t('bundleUpdateCandidate') }}</dt><dd>{{ i18n.number(row.update) }}</dd></div>
+                  <div><dt>{{ i18n.t('bundleUnchanged') }}</dt><dd>{{ i18n.number(row.unchanged) }}</dd></div>
+                  <div><dt>{{ i18n.t('held') }}</dt><dd>{{ i18n.number(row.held) }}</dd></div>
+                  <div><dt>{{ i18n.t('bundleBlocked') }}</dt><dd>{{ i18n.number(row.blocked) }}</dd></div>
+                  <div><dt>{{ i18n.t('bundleDuplicate') }}</dt><dd>{{ i18n.number(row.duplicate) }}</dd></div>
+                  <div><dt>{{ i18n.t('rowsRejected') }}</dt><dd>{{ i18n.number(row.rejected) }}</dd></div>
+                  <div><dt>{{ i18n.t('records') }}</dt><dd>{{ i18n.number(row.total) }}</dd></div>
+                </dl>
+              </article>
+            }
+          </div>
+        </section>
+        <section class="panel stack">
+          <h2>{{ i18n.t('bundleValidationItems') }}</h2>
+          <div class="form-grid">
+            <label class="form-field" for="bundle-item-kind">{{ i18n.t('recordType') }}
+              <select id="bundle-item-kind" #itemKind [value]="kind" (change)="filter('kind',itemKind.value)">
+                <option value="">{{ i18n.t('conflictAllKinds') }}</option>
+                @for (entity of ['learner','course','enrollment']; track entity) { <option [value]="entity">{{ i18n.t(entityLabels[entity]) }}</option> }
+              </select>
+            </label>
+            <label class="form-field" for="bundle-item-state">{{ i18n.t('status') }}
+              <select id="bundle-item-state" #itemState [value]="state" (change)="filter('state',itemState.value)">
+                <option value="">{{ i18n.t('conflictAllStates') }}</option>
+                @for (value of ['Pending','Held','Blocked','Unchanged','Duplicate']; track value) { <option [value]="value">{{ value === 'Pending' ? i18n.t('bundleCandidates') : value === 'Blocked' ? i18n.t('bundleBlocked') : i18n.label(value) }}</option> }
+              </select>
+            </label>
+          </div>
+          <cq-feedback [working]="items.loading()" [error]="items.error()" [empty]="items.data()?.items?.length === 0" emptyMessage="bundleNoItems" />
+          @if (items.data(); as data) {
+            @for (item of data.items; track item.id) {
+              <article class="panel stack tight">
+                <div class="split"><code>{{ item.id }}</code>
+                  <span class="badge" [class.warn]="item.state === 'Held' || item.state === 'Blocked'">{{ item.state === 'Pending' ? i18n.t('bundleCandidates') : item.state === 'Blocked' ? i18n.t('bundleBlocked') : i18n.label(item.state) }}</span>
+                </div>
+                <dl class="fact-grid">
+                  <div><dt>{{ i18n.t('recordType') }}</dt><dd>{{ i18n.t(entityLabels[item.entityKind] || 'unknownRecordType') }}</dd></div>
+                  <div><dt>{{ i18n.t('bundleMemberRef') }}</dt><dd><code>{{ item.memberId }}</code></dd></div>
+                  <div><dt>{{ i18n.t('conflictRow') }}</dt><dd>{{ i18n.number(item.sourceRow) }}</dd></div>
+                  <div><dt>{{ i18n.t('bundleLogicalOperation') }}</dt><dd>{{ i18n.label(item.operation) }}</dd></div>
+                  @if (item.reasonCode) { <div><dt>{{ i18n.t('reason') }}</dt><dd><code>{{ item.reasonCode }}</code></dd></div> }
+                  @if (item.caseId) { <div><dt>{{ i18n.t('conflictCase') }}</dt><dd><a [routerLink]="['/cases',item.caseId]"><code>{{ item.caseId }}</code></a> · v{{ item.caseVersion }}</dd></div> }
+                  @if (item.duplicateOfItemId) { <div><dt>{{ i18n.t('bundleDuplicateOf') }}</dt><dd><code>{{ item.duplicateOfItemId }}</code></dd></div> }
+                  @if (item.expectedTargetVersion != null) { <div><dt>{{ i18n.t('conflictTargetVersion') }}</dt><dd>{{ i18n.number(item.expectedTargetVersion) }}</dd></div> }
+                  @if (item.logicalDigest) { <div><dt>{{ i18n.t('bundleLogicalDigest') }}</dt><dd><code>{{ item.logicalDigest }}</code></dd></div> }
+                </dl>
+              </article>
+            }
+            @if (data.nextCursor) { <div class="actions"><button type="button" (click)="moreResults('items')" [disabled]="items.loading()">{{ i18n.t('bundleMoreItems') }}</button></div> }
+          }
+        </section>
+        <section class="panel stack">
+          <h2>{{ i18n.t('bundleDependencies') }}</h2>
+          <p>{{ i18n.t('bundleDependencyHelp') }}</p>
+          <cq-feedback [working]="dependencies.loading()" [error]="dependencies.error()" [empty]="dependencies.data()?.items?.length === 0" emptyMessage="bundleNoDependencies" />
+          @if (dependencies.data(); as data) {
+            @for (edge of data.items; track edge.id) {
+              <article class="panel stack tight">
+                <div class="split"><h3>{{ i18n.t(entityLabels[edge.parentKind] || 'unknownRecordType') }}</h3>
+                  <span class="badge" [class.warn]="edge.state === 'Blocked' || edge.state === 'WaitingForParent'">{{ i18n.t(dependencyLabels[edge.state] || 'notAvailable') }}</span>
+                </div>
+                <dl class="fact-grid">
+                  <div><dt>{{ i18n.t('bundleChild') }}</dt><dd><code>{{ edge.childItemId }}</code></dd></div>
+                  <div><dt>{{ i18n.t('bundleParentType') }}</dt><dd>{{ i18n.t(referenceLabels[edge.referenceType] || 'notAvailable') }}</dd></div>
+                  @if (edge.parentItemId) { <div><dt>{{ i18n.t('bundleParent') }}</dt><dd><code>{{ edge.parentItemId }}</code></dd></div> }
+                  @if (edge.reasonCode) { <div><dt>{{ i18n.t('reason') }}</dt><dd><code>{{ edge.reasonCode }}</code></dd></div> }
+                  @if (edge.targetVersion != null) { <div><dt>{{ i18n.t('conflictTargetVersion') }}</dt><dd>{{ i18n.number(edge.targetVersion) }}</dd></div> }
+                </dl>
+              </article>
+            }
+            @if (data.nextCursor) { <div class="actions"><button type="button" (click)="moreResults('dependencies')" [disabled]="dependencies.loading()">{{ i18n.t('bundleMoreDependencies') }}</button></div> }
+          }
+        </section>
+      }
+    }
+  }
+</div>
