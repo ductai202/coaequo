@@ -10,10 +10,10 @@ internal static class EntityLinks
         tx.Connection.ExecuteScalarAsync<bool>(PlanQueries.Sql(tx,"""
             SELECT EXISTS(
               SELECT 1 FROM execution.migration_item i
-              JOIN execution.migration_plan p ON p.tenant_id=i.tenant_id AND p.id=i.plan_id
+              JOIN execution.migration_plan p ON p.tenant_id=i.tenant_id AND p.id=i.plan_id AND p.plan_shape=1
               JOIN sources.snapshot s ON s.tenant_id=p.tenant_id AND s.id=p.snapshot_id
               JOIN sources.dataset d ON d.tenant_id=s.tenant_id AND d.id=s.dataset_id
-              JOIN execution.entity_link l ON l.tenant_id=p.tenant_id AND l.namespace_id=p.namespace_id AND l.entity='learner'
+              JOIN execution.entity_link l ON l.tenant_id=p.tenant_id AND l.namespace_id=p.namespace_id AND l.entity=i.entity
               WHERE i.tenant_id=@tenant AND i.id=@itemId AND i.source_external_id IS NOT NULL AND
                ((l.source_connection_id=d.connection_id AND l.source_external_id=i.source_external_id AND l.identity<>i.identity)
                  OR (l.identity=i.identity AND
@@ -28,7 +28,7 @@ internal static class EntityLinks
             INSERT INTO execution.source_identity_pin(tenant_id,namespace_id,source_connection_id,source_external_id,identity,first_item_id)
             SELECT i.tenant_id,p.namespace_id,d.connection_id,i.source_external_id,i.identity,i.id
             FROM execution.migration_item i
-            JOIN execution.migration_plan p ON p.tenant_id=i.tenant_id AND p.id=i.plan_id
+            JOIN execution.migration_plan p ON p.tenant_id=i.tenant_id AND p.id=i.plan_id AND p.plan_shape=1
             JOIN sources.snapshot s ON s.tenant_id=p.tenant_id AND s.id=p.snapshot_id
             JOIN sources.dataset d ON d.tenant_id=s.tenant_id AND d.id=s.dataset_id
             WHERE i.tenant_id=@tenant AND i.id=@itemId AND i.source_external_id IS NOT NULL AND i.identity IS NOT NULL
@@ -36,11 +36,11 @@ internal static class EntityLinks
             """,args,ct));
         return await tx.Connection.ExecuteScalarAsync<bool>(PlanQueries.Sql(tx,"""
             SELECT EXISTS(SELECT 1 FROM execution.migration_item i
-                JOIN execution.migration_plan p ON p.tenant_id=i.tenant_id AND p.id=i.plan_id
+                JOIN execution.migration_plan p ON p.tenant_id=i.tenant_id AND p.id=i.plan_id AND p.plan_shape=1
                 JOIN sources.snapshot s ON s.tenant_id=p.tenant_id AND s.id=p.snapshot_id
                 JOIN sources.dataset d ON d.tenant_id=s.tenant_id AND d.id=s.dataset_id
                 JOIN execution.source_identity_pin l ON l.tenant_id=i.tenant_id AND l.namespace_id=p.namespace_id
-                    AND l.source_connection_id=d.connection_id AND l.source_external_id=i.source_external_id
+                    AND l.entity=i.entity AND l.source_connection_id=d.connection_id AND l.source_external_id=i.source_external_id
                     AND l.identity=i.identity
                 WHERE i.tenant_id=@tenant AND i.id=@itemId)
             """,args,ct));
@@ -51,7 +51,7 @@ internal static class EntityLinks
             INSERT INTO execution.entity_link(tenant_id,namespace_id,source_connection_id,source_external_id,identity,target_id,target_version,item_id)
             SELECT i.tenant_id,p.namespace_id,d.connection_id,i.source_external_id,i.identity,i.target_id,i.target_version,i.id
             FROM execution.migration_item i
-            JOIN execution.migration_plan p ON p.tenant_id=i.tenant_id AND p.id=i.plan_id
+            JOIN execution.migration_plan p ON p.tenant_id=i.tenant_id AND p.id=i.plan_id AND p.plan_shape=1
             JOIN sources.snapshot s ON s.tenant_id=p.tenant_id AND s.id=p.snapshot_id
             JOIN sources.dataset d ON d.tenant_id=s.tenant_id AND d.id=s.dataset_id
             WHERE i.tenant_id=@tenant AND i.id=@itemId AND i.source_external_id IS NOT NULL AND i.state='Applied'
