@@ -4,6 +4,8 @@
 
 Read [shared plan contract](00-plan-contract.md) before each slice. Source of scope is the approved [design overview](../../superpowers/specs/2026-12-27-coaequo-design.md), [roadmap](../../roadmap.md), [PRD](../../prd.md), [architecture](../../architecture.md), [business rules](../../business-rules.md), [domain model](../../domain-model.md), [workflows](../../workflows.md), [migration execution](../../migration-execution.md), [AI design](../../ai-design.md), [retrieval](../../rag-design.md), [context engineering](../../context-engineering.md), [evaluation](../../evaluation.md), [threat model](../../threat-model.md), [operations](../../operations.md), [platform administration](../../platform-administration.md) and [ADRs](../../adr/README.md). Use local developer guidance without publishing it. Keep synthetic-only, C#/.NET10 backend and AI, modular monolith API+worker, PostgreSQL durable work and pgvector, CAP/RabbitMQ signals, Angular workbench EN/VI, no unnecessary services/Redis, optional Tollgate never required. AI proposes; deterministic checks and human approval control execution.
 
+For parallel preparation that does not change slice gates, see [parallel workstreams and integration gates](00-parallel-workstreams.md).
+
 ## Plan index and release/dependency gates
 
 | Slice / detailed plan | Prerequisite | Deliverable / next handoff | Acceptance authority |
