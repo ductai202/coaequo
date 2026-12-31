@@ -1,6 +1,6 @@
 # Roadmap
 
-Status: Phase 1.4 (21 screens) and Phase 1.5 (ten-slice planning baseline) completed 2026-12-30. S01 synthetic acceptance and hosted CI verified through main `eef8d27`; [actual evidence](runbooks/slice1-verification.md). Owner approved post-S01 review direction 2026-12-31. S02 is next after its [preflight](superpowers/plans/00-post-slice1-gates.md) and specific rule decisions. S02-S10 tests remain NOT RUN until observed; no production readiness or AI quality claim.
+Status: Phase 1.4 (21 screens) and Phase 1.5 (ten-slice planning baseline) completed 2026-12-30. S01 synthetic acceptance and hosted CI verified through main `eef8d27`; [actual evidence](runbooks/slice1-verification.md). Owner approved post-S01 review direction 2026-12-31. S02 T01–T04 passed bounded local synthetic validation gates ([evidence](runbooks/slice2-verification.md)); T05–T09 are pending, V2 approval/dispatch disabled. S03–S10 tests remain NOT RUN until observed; no production readiness or AI quality claim.
 
 Work proceeds in vertical slices. Each one ends with something that runs, is tested, and can be shown. The durable core comes first, because AI suggestions are worth little if the system cannot write them safely, and because AI needs a baseline to be compared with.
 
