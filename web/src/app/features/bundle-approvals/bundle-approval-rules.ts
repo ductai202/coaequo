@@ -1,0 +1,1 @@
+﻿export function validApprovalReason(reason: string): boolean {  const value = reason.trim();  return !!value && value.length <= 256 && !/[\u0000-\u001f\u007f-\u009f]/u.test(value);}

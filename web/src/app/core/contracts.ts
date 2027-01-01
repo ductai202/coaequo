@@ -161,5 +161,6 @@ export interface BundleApprovalSummary extends ActionResource {
   requesterId: string; creatorId: string; reviewerId?: string | null; reason: string; decisionReason?: string | null;
   createdAt: string; expiresAt: string; decidedAt?: string | null; total: number; eligible: number; held: number; blocked: number;
   unchanged: number; duplicate: number; rejected: number; isStale: boolean;
+  supersedesApprovalId?: string | null; recordThreshold?: number; exceedsRecordThreshold?: boolean;
 }
 export interface BundleApprovalView extends BundleApprovalSummary { scopeItems: readonly BundleApprovalScopeItem[]; }

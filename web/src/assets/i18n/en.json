@@ -429,5 +429,10 @@
   "bundleRequestHelp": "Submit the exact validated logical content for independent review. Held and blocked items remain excluded. This does not start a run.",
   "bundleOpenApproval": "Open bundle approval",
   "bundleApprovalScopeChanged": "The plan, approval or policy scope changed. Refresh and review before a decision.",
-  "bundleApprovalRecordedShort": "Recorded state"
+  "bundleApprovalRecordedShort": "Recorded state",
+  "bundleApprovalSupersedes": "Supersedes approval",
+  "bundleApprovalThreshold": "Policy record threshold",
+  "bundleApprovalHighRisk": "Exceeds record threshold (high risk)",
+  "bundleApprovalRenew": "Renew expired scope",
+  "bundleApprovalRenewHelp": "Reauthorize this exact unchanged pre-dispatch scope for a fresh independent decision. Prior history stays immutable and no execution starts."
 }

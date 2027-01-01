@@ -1,0 +1,148 @@
+﻿<div class="stage">
+  <div class="actions">
+    <a class="button" routerLink="/approvals">{{ i18n.t('bundleLegacyApprovals') }}</a>
+    @if (id()) { <a class="button" routerLink="/bundle-approvals">{{ i18n.t('bundleApprovals') }}</a> }
+    <button type="button" (click)="refresh()" [disabled]="change().busy() || list.loading() || detail.loading() || policy.loading()">{{ i18n.t('refresh') }}</button>
+  </div>
+  <p class="notice warn">{{ i18n.t('bundleApprovalBoundary') }}</p>
+  <cq-feedback [command]="true" [working]="change().busy()" [error]="change().error()" [saved]="change().saved()" />
+  @if (!id()) {
+    <section class="panel stack">
+      <h2>{{ i18n.t('bundleApprovals') }}</h2>
+      <p class="muted">{{ i18n.t('bundleApprovalRecorded') }}</p>
+      <cq-feedback [working]="list.loading()" [error]="list.error()" [empty]="list.data()?.items?.length === 0" emptyMessage="noApprovals" />
+      @if (list.data(); as data) {
+        <ul class="queue">
+          @for (approval of data.items; track approval.id) {
+            <li class="split">
+              <a [routerLink]="['/bundle-approvals',approval.id]"><code>{{ approval.id }}</code></a>
+              <span class="badge">{{ i18n.label(approval.state) }}</span>
+              @if (approval.isStale || expired(approval)) { <span class="badge warn">{{ i18n.t('conflictStaleBadge') }}</span> }
+            </li>
+          }
+        </ul>
+        @if (data.nextCursor) { <div class="actions"><button type="button" (click)="more()" [disabled]="list.loading()">{{ i18n.t('loadMore') }}</button></div> }
+      }
+    </section>
+  } @else {
+    <cq-feedback [working]="detail.loading()" [error]="detail.error()" />
+    @if (approver()) {
+      @if (policy.error()?.code === 'business_policy_required') { <p class="notice warn" role="alert">{{ i18n.t('bundleApprovalPolicyRequired') }}</p> }
+      @else { <cq-feedback [working]="policy.loading()" [error]="policy.error()" /> }
+    }
+    @if (detail.data(); as item) {
+      @if (stale(item)) { <p class="notice warn" role="status">{{ i18n.t('bundleApprovalStale') }}</p> }
+      @if (item.exceedsRecordThreshold) { <p class="notice warn" role="status">{{ i18n.t('bundleApprovalHighRisk') }}</p> }
+      <section class="panel stack">
+        <div class="split"><h2>{{ i18n.t('approvedScope') }}</h2><span class="badge">{{ i18n.label(item.state) }}</span></div>
+        <p>{{ i18n.t('bundleApprovalIndependent') }}</p>
+        <dl class="fact-grid">
+          <div><dt>{{ i18n.t('id') }}</dt><dd><code>{{ item.id }}</code></dd></div>
+          <div><dt>{{ i18n.t('plan') }}</dt><dd><a [routerLink]="['/bundle-plans',item.planId]"><code>{{ item.planId }}</code></a></dd></div>
+          @if (item.supersedesApprovalId) { <div><dt>{{ i18n.t('bundleApprovalSupersedes') }}</dt><dd><a [routerLink]="['/bundle-approvals',item.supersedesApprovalId]"><code>{{ item.supersedesApprovalId }}</code></a></dd></div> }
+          <div><dt>{{ i18n.t('bundlePlanVersion') }}</dt><dd>{{ i18n.number(item.planVersion) }}</dd></div>
+          <div><dt>{{ i18n.t('bundleApprovalVersion') }}</dt><dd>{{ i18n.number(item.approvalVersion) }}</dd></div>
+          <div><dt>{{ i18n.t('approvalRequester') }}</dt><dd><code>{{ item.requesterId }}</code></dd></div>
+          <div><dt>{{ i18n.t('bundleCreator') }}</dt><dd><code>{{ item.creatorId }}</code></dd></div>
+          <div><dt>{{ i18n.t('destination') }}</dt><dd><code>{{ item.targetConnectionId }}</code></dd></div>
+          <div><dt>{{ i18n.t('bundleNamespace') }}</dt><dd><code>{{ item.namespaceId }}</code></dd></div>
+          <div><dt>{{ i18n.t('policy') }}</dt><dd>{{ i18n.number(item.policyRevision) }} · <code>{{ item.policyRevisionId }}</code></dd></div>
+          @if (item.recordThreshold) { <div><dt>{{ i18n.t('bundleApprovalThreshold') }}</dt><dd>{{ i18n.number(item.recordThreshold) }}</dd></div> }
+          <div><dt>{{ i18n.t('requestExpires') }}</dt><dd>{{ i18n.date(item.expiresAt) }}</dd></div>
+        </dl>
+        <details open>
+          <summary>{{ i18n.t('bundleApprovalProof') }}</summary>
+          <dl class="fact-grid">
+            <div><dt>{{ i18n.t('bundleLogicalDigest') }}</dt><dd><code>{{ item.contentHash }}</code></dd></div>
+            <div><dt>{{ i18n.t('bundleManifestHash') }}</dt><dd><code>{{ item.manifestHash }}</code></dd></div>
+            <div><dt>{{ i18n.t('bundleApprovalScopeHash') }}</dt><dd><code>{{ item.scopeHash }}</code></dd></div>
+            <div><dt>{{ i18n.t('conflictPolicyDigest') }}</dt><dd><code>{{ item.policyDigest }}</code></dd></div>
+          </dl>
+        </details>
+        <p><strong>{{ i18n.t('reason') }}:</strong> {{ item.reason }}</p>
+        <dl class="fact-grid">
+          <div><dt>{{ i18n.t('records') }}</dt><dd class="metric">{{ i18n.number(item.total) }}</dd></div>
+          <div><dt>{{ i18n.t('bundleApprovalIncluded') }}</dt><dd class="metric">{{ i18n.number(item.eligible) }}</dd></div>
+          <div><dt>{{ i18n.t('held') }}</dt><dd class="metric">{{ i18n.number(item.held) }}</dd></div>
+          <div><dt>{{ i18n.t('bundleBlocked') }}</dt><dd class="metric">{{ i18n.number(item.blocked) }}</dd></div>
+          <div><dt>{{ i18n.t('bundleUnchanged') }}</dt><dd>{{ i18n.number(item.unchanged) }}</dd></div>
+          <div><dt>{{ i18n.t('bundleDuplicate') }}</dt><dd>{{ i18n.number(item.duplicate) }}</dd></div>
+          <div><dt>{{ i18n.t('rowsRejected') }}</dt><dd>{{ i18n.number(item.rejected) }}</dd></div>
+        </dl>
+      </section>
+      @for (group of groups(item); track group.key) {
+        <section class="panel stack">
+          <h2>{{ i18n.t(group.label) }}</h2>
+          <p [class.notice]="group.key === 'excluded'" [class.warn]="group.key === 'excluded'">{{ i18n.t(group.key === 'included' ? 'bundleApprovalIncludedHelp' : 'bundleApprovalExcludedHelp') }}</p>
+          @for (row of group.items; track row.itemId) {
+            <article class="panel stack tight">
+              <div class="split"><code>{{ row.itemId }}</code><span class="badge" [class.warn]="group.key === 'excluded'">{{ row.state === 'Blocked' ? i18n.t('bundleBlocked') : row.state === 'Pending' ? i18n.t('bundleCandidates') : i18n.label(row.state) }}</span></div>
+              <dl class="fact-grid">
+                <div><dt>{{ i18n.t('recordType') }}</dt><dd>{{ i18n.t(entityLabels[row.entityKind] || 'unknownRecordType') }}</dd></div>
+                <div><dt>{{ i18n.t('bundleMemberRef') }}</dt><dd><code>{{ row.memberId }}</code></dd></div>
+                <div><dt>{{ i18n.t('conflictRow') }}</dt><dd>{{ i18n.number(row.sourceRow) }}</dd></div>
+                <div><dt>{{ i18n.t('bundleLogicalOperation') }}</dt><dd>{{ i18n.label(row.operation) }}</dd></div>
+                @if (row.reasonCode) { <div><dt>{{ i18n.t('reason') }}</dt><dd><code>{{ row.reasonCode }}</code></dd></div> }
+                @if (row.caseId) { <div><dt>{{ i18n.t('conflictCase') }}</dt><dd><a [routerLink]="['/cases',row.caseId]"><code>{{ row.caseId }}</code></a> · v{{ row.caseVersion }}</dd></div> }
+                @if (row.expectedTargetVersion != null) { <div><dt>{{ i18n.t('conflictTargetVersion') }}</dt><dd>{{ i18n.number(row.expectedTargetVersion) }}</dd></div> }
+                @if (row.logicalDigest) { <div><dt>{{ i18n.t('bundleLogicalDigest') }}</dt><dd><code>{{ row.logicalDigest }}</code></dd></div> }
+              </dl>
+            </article>
+          } @empty { <p class="muted">{{ i18n.t('bundleNoItems') }}</p> }
+        </section>
+      }
+      @if (item.state !== 'Pending' || item.reviewerId) {
+        <section class="panel stack">
+          <h2>{{ i18n.t('approvalReceipt') }}</h2>
+          <dl class="fact-grid">
+            <div><dt>{{ i18n.t('status') }}</dt><dd>{{ i18n.label(item.state) }}</dd></div>
+            <div><dt>{{ i18n.t('reviewedBy') }}</dt><dd><code>{{ item.reviewerId || '-' }}</code></dd></div>
+            <div><dt>{{ i18n.t('timestamp') }}</dt><dd>{{ i18n.date(item.decidedAt) }}</dd></div>
+          </dl>
+          @if (item.decisionReason) { <p>{{ item.decisionReason }}</p> }
+          <p class="notice">{{ i18n.t('bundleApprovalBoundary') }}</p>
+        </section>
+      }
+      @if (canRenew(item)) {
+        <section class="panel stack">
+          <h2>{{ i18n.t('bundleApprovalRenew') }}</h2>
+          <p class="notice">{{ i18n.t('bundleApprovalRenewHelp') }}</p>
+          <div class="actions">
+            <button #renewBtn type="button" class="primary" [disabled]="change().busy()" (click)="openRenew(item,renewDialog,renewBtn)">{{ i18n.t('bundleApprovalRenew') }}</button>
+          </div>
+          <dialog #renewDialog aria-labelledby="bundle-renew-title" aria-describedby="bundle-renew-help" (close)="restoreFocus()">
+            <h2 id="bundle-renew-title">{{ i18n.t('bundleApprovalRenew') }}</h2>
+            <p class="notice warn" id="bundle-renew-help">{{ i18n.t('bundleApprovalRenewHelp') }}</p>
+            <label class="form-field" for="bundle-renew-reason">{{ i18n.t('reason') }}
+              <textarea id="bundle-renew-reason" name="renewReason" [(ngModel)]="renewReason" required maxlength="256"></textarea>
+            </label>
+            <div class="actions">
+              <button type="button" (click)="renewDialog.close()">{{ i18n.t('cancel') }}</button>
+              <button type="button" class="primary" (click)="renew(item,renewDialog)" [disabled]="!canRenew(item) || !validReason(renewReason) || change().busy()">{{ i18n.t('confirm') }}</button>
+            </div>
+          </dialog>
+        </section>
+      }
+      @if (allowed(item,'approve') || allowed(item,'reject')) {
+        <section class="panel stack">
+          <h2>{{ i18n.t('bundleApprovalDecision') }}</h2>
+          <div class="actions">
+            @if (allowed(item,'approve')) { <button #approve type="button" class="primary" [disabled]="change().busy()" (click)="open(item,'approve',confirmation,approve)">{{ i18n.t('approve') }}</button> }
+            @if (allowed(item,'reject')) { <button #reject type="button" class="danger" [disabled]="change().busy()" (click)="open(item,'reject',confirmation,reject)">{{ i18n.t('reject') }}</button> }
+          </div>
+          <dialog #confirmation aria-labelledby="bundle-approval-confirm-title" aria-describedby="bundle-approval-confirm-help" (close)="restoreFocus()">
+            <h2 id="bundle-approval-confirm-title">{{ i18n.t(decision === 'approve' ? 'approve' : 'reject') }}</h2>
+            <p class="notice warn" id="bundle-approval-confirm-help">{{ i18n.t(decision === 'approve' ? 'bundleApprovalBoundary' : 'bundleRejectHelp') }}</p>
+            <label class="form-field" for="bundle-decision-reason">{{ i18n.t('reason') }}
+              <textarea id="bundle-decision-reason" name="reason" [(ngModel)]="reason" required maxlength="256"></textarea>
+            </label>
+            <div class="actions">
+              <button type="button" (click)="confirmation.close()">{{ i18n.t('cancel') }}</button>
+              <button type="button" class="primary" (click)="decide(item,confirmation)" [disabled]="!decision || !allowed(item,decision) || !validReason(reason) || change().busy()">{{ i18n.t('confirm') }}</button>
+            </div>
+          </dialog>
+        </section>
+      } @else if (item.state === 'Pending') { <p class="notice">{{ i18n.t('bundleApprovalReadOnly') }}</p> }
+    }
+  }
+</div>

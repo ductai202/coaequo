@@ -429,5 +429,10 @@
   "bundleRequestHelp": "Gửi nội dung logic đã kiểm tra chính xác để được xem xét độc lập. Các mục bị giữ và chặn vẫn bị loại trừ. Không khởi chạy đợt di chuyển.",
   "bundleOpenApproval": "Mở yêu cầu phê duyệt gói",
   "bundleApprovalScopeChanged": "Phạm vi kế hoạch, phê duyệt hoặc chính sách đã thay đổi. Hãy tải lại và kiểm tra trước khi quyết định.",
-  "bundleApprovalRecordedShort": "Trạng thái đã ghi nhận"
+  "bundleApprovalRecordedShort": "Trạng thái đã ghi nhận",
+  "bundleApprovalSupersedes": "Thay thế phê duyệt",
+  "bundleApprovalThreshold": "Ngưỡng bản ghi theo chính sách",
+  "bundleApprovalHighRisk": "Vượt ngưỡng bản ghi (rủi ro cao)",
+  "bundleApprovalRenew": "Gia hạn phạm vi đã hết hạn",
+  "bundleApprovalRenewHelp": "Yêu cầu phê duyệt lại đúng phạm vi chưa thực thi không đổi này để người duyệt độc lập xem xét mới. Lịch sử cũ giữ nguyên bất biến và không khởi chạy thực thi."
 }
