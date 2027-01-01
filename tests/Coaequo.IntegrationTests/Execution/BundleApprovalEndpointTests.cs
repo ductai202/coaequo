@@ -399,6 +399,28 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
         using(var approveHr=await approving.PostAsJsonAsync($"/api/v1/bundle-approvals/{highRiskId}/decision",Decide(highRiskReq,"approve"),ct))
             Assert.Equal(HttpStatusCode.OK,approveHr.StatusCode);
 
+        // High-risk learner action is visible as an immutable exclusion, not an eligible write.
+        // Synthetic TMS status 2 maps to Inactive; 9 is deliberately unmapped by the published contract.
+        var riskLearnerSnap=await ImportRiskLearnersAsync();
+        var riskLearnerMap=await PublishUnderPolicyAsync(riskLearnerSnap.Id,policy4,["employeeNumber","legalName","status"]);
+        var riskLearnerPlan=await ValidatedUnderPolicyAsync(riskLearnerSnap.Id,policy4,riskLearnerMap,expectedEligible:1);
+        Assert.Equal(3,riskLearnerPlan.GetProperty("total").GetInt32());
+        Assert.Equal(2,riskLearnerPlan.GetProperty("held").GetInt32());
+        var riskLearnerApproval=await RequestedAsync(riskLearnerPlan);
+        var riskScope=riskLearnerApproval.GetProperty("scopeItems").EnumerateArray().ToArray();
+        Assert.Equal(3,riskScope.Length);
+        Assert.Single(riskScope,x=>x.GetProperty("state").GetString()=="Pending"&&x.GetProperty("operation").GetString()=="create");
+        var deactivation=Assert.Single(riskScope,x=>x.GetProperty("state").GetString()=="Held"&&x.GetProperty("reasonCode").GetString()=="deactivation_held");
+        Assert.Equal("none",deactivation.GetProperty("operation").GetString());
+        Assert.True(!deactivation.TryGetProperty("logicalDigest",out var heldDigest)||heldDigest.ValueKind==JsonValueKind.Null);
+        var unknownStatus=Assert.Single(riskScope,x=>x.GetProperty("state").GetString()=="Held"&&x.GetProperty("sourceRow").GetInt64()==4);
+        Assert.Equal("none",unknownStatus.GetProperty("operation").GetString());
+        Assert.True(!unknownStatus.TryGetProperty("logicalDigest",out var unknownDigest)||unknownDigest.ValueKind==JsonValueKind.Null);
+        var riskLearnerApprovalId=riskLearnerApproval.GetProperty("id").GetGuid();
+        using(var approvedRisk=await approving.PostAsJsonAsync($"/api/v1/bundle-approvals/{riskLearnerApprovalId}/decision",Decide(riskLearnerApproval,"approve"),ct))
+            Assert.Equal(HttpStatusCode.OK,approvedRisk.StatusCode);
+        Assert.Equal(1,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM review.bundle_approval_item WHERE tenant_id=@tenant AND approval_id=@id AND selected",new{tenant,id=riskLearnerApprovalId}));
+        Assert.Equal(2,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM review.bundle_approval_item WHERE tenant_id=@tenant AND approval_id=@id AND NOT selected AND state='Held'",new{tenant,id=riskLearnerApprovalId}));
         // --- Raw coaequo_app SQL guard checks for migration 015 ---
         await using (var raw=new NpgsqlConnection(fixture.Owner))
         {
@@ -466,12 +488,26 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
             var snap=(await response.Content.ReadFromJsonAsync<SnapshotView>(ct))!;
             Assert.True(await worker.ProcessOneAsync(tenant,ct));return snap;
         }
-        async Task<(Guid Id,long Version)> PublishUnderPolicyAsync(Guid snapshotId,Coaequo.Modules.Review.Contracts.PolicyRevisionRef p)
+        async Task<SnapshotView> ImportRiskLearnersAsync()
         {
-            using var create=await engine.PostAsJsonAsync("/api/v1/typed-mappings",new{snapshotId,name="Synthetic course map rev "+p.Revision,expectedPolicy=p},ct);
+            using var create=await engine.PostAsJsonAsync("/api/v1/connections",new{name="Synthetic high-risk learners",kind="CsvSource",sourceSystem="LegacyTms",entityKind="learner"},ct);
+            Assert.Equal(HttpStatusCode.Created,create.StatusCode);
+            var source=(await create.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
+            using var form=new MultipartFormDataContent();
+            form.Add(new StringContent("Synthetic high-risk learners"),"datasetName");form.Add(new StringContent(source.ToString()),"sourceConnectionId");
+            form.Add(new StringContent("utf-8"),"encoding");form.Add(new StringContent(","),"delimiter");form.Add(new StringContent("true"),"hasHeader");
+            form.Add(new StringContent("tms_id,emp_no,legal_name,st_cd,source_version\nR1,009901,Synthetic Active,1,4\nR2,009902,Synthetic Inactive,2,4\nR3,009903,Synthetic Unknown,9,4\n",Encoding.UTF8,"text/csv"),"file","risk-learners.csv");
+            using var response=await engine.PostAsync("/api/v1/datasets/imports",form,ct);
+            Assert.Equal(HttpStatusCode.Accepted,response.StatusCode);
+            var snap=(await response.Content.ReadFromJsonAsync<SnapshotView>(ct))!;
+            Assert.True(await worker.ProcessOneAsync(tenant,ct));return snap;
+        }
+        async Task<(Guid Id,long Version)> PublishUnderPolicyAsync(Guid snapshotId,Coaequo.Modules.Review.Contracts.PolicyRevisionRef p,string[]? fields=null)
+        {
+            using var create=await engine.PostAsJsonAsync("/api/v1/typed-mappings",new{snapshotId,name="Synthetic typed map rev "+p.Revision,expectedPolicy=p},ct);
             Assert.Equal(HttpStatusCode.Created,create.StatusCode);
             var id=(await create.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();long rev=1;
-            foreach(var field in new[]{"courseCode","courseRevision","title"})
+            foreach(var field in fields??new[]{"courseCode","courseRevision","title"})
             {
                 using var accepted=await engine.PostAsJsonAsync($"/api/v1/typed-mappings/{id}/decisions",new{targetField=field,decision="Accept",expectedVersion=rev,reason="Review exact rule"},ct);
                 Assert.Equal(HttpStatusCode.OK,accepted.StatusCode);rev++;
