@@ -25,6 +25,7 @@ public sealed class BundleExecutionEvidenceMigrationTests
         var cs=postgres.GetConnectionString();
         await using var db=new CoaequoDbContext(new DbContextOptionsBuilder<CoaequoDbContext>().UseNpgsql(cs).Options);
         Assert.Contains(EvidenceMigration,db.Database.GetMigrations());
+        Assert.Contains("20261231001610_BundleLogicalContractPin",db.Database.GetMigrations());
         await using var owner=new NpgsqlConnection(cs);
         await owner.OpenAsync(ct);
         await using var readiness=new Store(new ConfigurationBuilder().AddInMemoryCollection(
@@ -35,8 +36,17 @@ public sealed class BundleExecutionEvidenceMigrationTests
             Assert.False(await readiness.ReadyAsync(ct));
             Assert.Null(await owner.ExecuteScalarAsync<string?>("SELECT to_regclass('execution.bundle_wire_intent')::text"));
         }
+        if(upgrade)
+        {
+            await db.GetService<IMigrator>().MigrateAsync(EvidenceMigration,ct);
+            Assert.False(await readiness.ReadyAsync(ct));
+            Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM information_schema.columns WHERE table_schema='execution' AND table_name='migration_plan' AND column_name='bundle_logical_contract'"));
+        }
         await db.Database.MigrateAsync(ct);
         Assert.True(await readiness.ReadyAsync(ct));
+        Assert.Contains("20261231001610_BundleLogicalContractPin",await db.Database.GetAppliedMigrationsAsync(ct));
+        Assert.Equal(1,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM pg_constraint WHERE conname='bundle_logical_contract_016a' AND conrelid='execution.migration_plan'::regclass AND convalidated"));
+        Assert.Equal(1,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM pg_trigger WHERE tgname='guard_bundle_logical_contract_016a' AND tgrelid='execution.migration_plan'::regclass AND tgenabled='O'"));
         Assert.Contains(EvidenceMigration,await db.Database.GetAppliedMigrationsAsync(ct));
         await db.Database.MigrateAsync(ct);
         Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.bundle_wire_intent"));

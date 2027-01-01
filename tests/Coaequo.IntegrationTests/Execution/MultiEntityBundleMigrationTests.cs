@@ -85,6 +85,7 @@ public sealed class MultiEntityBundleMigrationTests
         Assert.False(await store.ReadyAsync(ct)); // 010 alone does not provide the new schema.
         // Privileged staged V2 fixtures below deliberately exercise the historical 011 gate only.
         // The separate latest row upgrades a populated, normal V1 database all the way forward.
+        string? v1After016=null;
         if (latest)
         {
             await db.GetService<IMigrator>().MigrateAsync(BundleApprovalScopeMigration.Id,ct);
@@ -96,15 +97,17 @@ public sealed class MultiEntityBundleMigrationTests
             var v1Before=await V1SnapshotAsync();Assert.NotNull(v1Before);
             await db.GetService<IMigrator>().MigrateAsync(BundleExecutionEvidenceMigration.Id,ct);
             Assert.Equal(v1Before,await V1SnapshotAsync());
+            Assert.False(await store.ReadyAsync(ct));
+            v1After016=await V1SnapshotAsync();
         }
-        var migration=latest?BundleExecutionEvidenceMigration.Id:MultiEntityBundleMigration.Id;
+        var migration=latest?BundleLogicalContractPinMigration.Id:MultiEntityBundleMigration.Id;
         await db.GetService<IMigrator>().MigrateAsync(migration,ct);
         await db.GetService<IMigrator>().MigrateAsync(migration,ct);
         Assert.Equal(latest,await store.ReadyAsync(ct));
         Assert.Contains(Required, await db.Database.GetAppliedMigrationsAsync(ct));
 
         Task<string?> V1SnapshotAsync()=>owner.ExecuteScalarAsync<string?>("""
-            SELECT jsonb_build_object('plans',(SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM execution.migration_plan p WHERE tenant_id=@tenant),
+            SELECT jsonb_build_object('plans',(SELECT jsonb_agg(to_jsonb(p)-'bundle_logical_contract' ORDER BY p.id) FROM execution.migration_plan p WHERE tenant_id=@tenant),
               'items',(SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) FROM execution.migration_item i WHERE tenant_id=@tenant),
               'approvals',(SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM review.approval a WHERE tenant_id=@tenant),
               'remaining',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.approval_id,r.item_id) FROM review.approval_remaining_item r WHERE tenant_id=@tenant),
@@ -142,6 +145,11 @@ public sealed class MultiEntityBundleMigrationTests
             Assert.Contains(BundleRequestIdentityMigration.Id,await db.Database.GetAppliedMigrationsAsync(ct));
             Assert.Contains(ConflictMergeCandidateMigration.Id,await db.Database.GetAppliedMigrationsAsync(ct));
             Assert.Contains(BundleExecutionEvidenceMigration.Id,await db.Database.GetAppliedMigrationsAsync(ct));
+            Assert.Contains(BundleLogicalContractPinMigration.Id,await db.Database.GetAppliedMigrationsAsync(ct));
+            Assert.Equal(v1After016,await V1SnapshotAsync());
+            Assert.Null(await owner.ExecuteScalarAsync<string?>("SELECT bundle_logical_contract FROM execution.migration_plan WHERE tenant_id=@tenant AND id=@plan",args));
+            var wrongLegacy=await Assert.ThrowsAsync<PostgresException>(()=>owner.ExecuteAsync("UPDATE execution.migration_plan SET bundle_logical_contract='coaequo-bundle-logical-v1' WHERE tenant_id=@tenant AND id=@plan",args));
+            Assert.Equal("55000",wrongLegacy.SqlState); Assert.Equal("bundle_logical_contract_immutable",wrongLegacy.MessageText);
             Assert.Equal(1,await owner.ExecuteScalarAsync<int>("SELECT approval_shape FROM review.approval WHERE tenant_id=@tenant AND id=@original",args));
             Assert.Equal(1,await owner.ExecuteScalarAsync<int>("SELECT approval_shape FROM review.approval WHERE tenant_id=@tenant AND id=@renewal",args));
             Assert.Equal(args.hash,await owner.ExecuteScalarAsync<string>("SELECT content_hash FROM mapping.mapping_version WHERE tenant_id=@tenant AND mapping_id=@mapping AND mapping_shape=1 AND policy_version=3",args));

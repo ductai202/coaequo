@@ -246,11 +246,54 @@ public sealed class HistoricalBundleMigrationTests
         await db.GetService<IMigrator>().MigrateAsync(ConflictMergeCandidateMigration.Id,ct);
         var before016=await ApprovalSnapshotAsync();Assert.NotNull(before016);
         await db.GetService<IMigrator>().MigrateAsync(BundleExecutionEvidenceMigration.Id,ct);
+        Assert.False(await fixture.Store.ReadyAsync(ct));
+        Assert.Equal(before016,await ApprovalSnapshotAsync());
+        await db.GetService<IMigrator>().MigrateAsync(BundleLogicalContractPinMigration.Id,ct);
         Assert.True(await fixture.Store.ReadyAsync(ct));
         Assert.Equal(before016,await ApprovalSnapshotAsync());
-        await db.GetService<IMigrator>().MigrateAsync(BundleExecutionEvidenceMigration.Id,ct);
+        await db.GetService<IMigrator>().MigrateAsync(BundleLogicalContractPinMigration.Id,ct);
         Assert.Equal(before016,await ApprovalSnapshotAsync());
         Assert.Equal(historicalApproval,await ApprovalSnapshotAsync());
+        Assert.Equal(2,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.migration_plan WHERE tenant_id=@tenant AND plan_shape=2 AND bundle_logical_contract IS NULL",new{tenant}));
+        var oldPin=await Assert.ThrowsAsync<PostgresException>(()=>owner.ExecuteAsync("UPDATE execution.migration_plan SET bundle_logical_contract='coaequo-bundle-logical-v1' WHERE tenant_id=@tenant AND id=@planId",new{tenant,planId}));
+        Assert.Equal("55000",oldPin.SqlState); Assert.Equal("bundle_logical_contract_immutable",oldPin.MessageText);
+        // New application-created typed draft pins its legacy format explicitly at insertion.
+        using(var newDraftResponse=await engine.PostAsJsonAsync("/api/v1/bundle-plans",new{targetConnectionId=targetId,
+            policyRevisionId=policy2.Id,policyRevision=policy2.Revision,policyDigest=policy2.ContentHash,
+            members=new[]{new{snapshotId=snap.Id,mappingId=mapId2,mappingVersion=mapVersion2}}},ct))
+        {
+            Assert.Equal(HttpStatusCode.Created,newDraftResponse.StatusCode);
+            var newDraft=await newDraftResponse.Content.ReadFromJsonAsync<JsonElement>(ct);
+            var newId=newDraft.GetProperty("id").GetGuid();
+            Assert.Equal(BundleHash.Contract,await owner.ExecuteScalarAsync<string>("SELECT bundle_logical_contract FROM execution.migration_plan WHERE tenant_id=@tenant AND id=@newId",new{tenant,newId}));
+            foreach(var value in new string?[]{null,"coaequo-bundle-logical-v2","not-a-known-contract"})
+            {
+                var changedPin=await Assert.ThrowsAsync<PostgresException>(()=>owner.ExecuteAsync(
+                    "UPDATE execution.migration_plan SET bundle_logical_contract=@value WHERE tenant_id=@tenant AND id=@newId",new{tenant,newId,value}));
+                Assert.Equal("55000",changedPin.SqlState); Assert.Equal("bundle_logical_contract_immutable",changedPin.MessageText);
+            }
+            foreach(var value in new[]{"coaequo-bundle-logical-v2","not-a-known-contract"})
+            {
+                var rejectedPin=await Assert.ThrowsAsync<PostgresException>(()=>owner.ExecuteAsync("""
+                    INSERT INTO execution.migration_plan(tenant_id,id,created_by,plan_shape,target_connection_id,target_namespace,
+                      namespace_id,target_contract,target_atomic,target_keyed,target_retention_seconds,typed_contract,typed_atomic,
+                      typed_parent_atomic,typed_keyed,typed_retention_seconds,typed_writable_kinds,business_policy_revision_id,
+                      business_policy_revision,business_policy_digest,bundle_member_count,bundle_manifest_hash,bundle_logical_contract)
+                    SELECT tenant_id,@newPlan,created_by,plan_shape,target_connection_id,target_namespace,
+                      namespace_id,target_contract,target_atomic,target_keyed,target_retention_seconds,typed_contract,typed_atomic,
+                      typed_parent_atomic,typed_keyed,typed_retention_seconds,typed_writable_kinds,business_policy_revision_id,
+                      business_policy_revision,business_policy_digest,bundle_member_count,bundle_manifest_hash,@value
+                    FROM execution.migration_plan WHERE tenant_id=@tenant AND id=@newId
+                    """,new{tenant,newId,newPlan=Guid.NewGuid(),value}));
+                Assert.Equal(PostgresErrorCodes.CheckViolation,rejectedPin.SqlState);
+                Assert.Equal("bundle_logical_contract_016a",rejectedPin.ConstraintName);
+            }
+            using var newValidation=await engine.PostAsJsonAsync($"/api/v1/bundle-plans/{newId}/validate",
+                new{expectedVersion=newDraft.GetProperty("version").GetInt64()},ct);
+            Assert.Equal(HttpStatusCode.OK,newValidation.StatusCode);
+            Assert.Equal(BundleHash.Contract,await owner.ExecuteScalarAsync<string>("SELECT contract FROM execution.bundle_plan_manifest WHERE tenant_id=@tenant AND plan_id=@newId",new{tenant,newId}));
+            Assert.Equal(BundleHash.Contract,await owner.ExecuteScalarAsync<string>("SELECT bundle_logical_contract FROM execution.migration_plan WHERE tenant_id=@tenant AND id=@newId",new{tenant,newId}));
+        }
         Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.target_effect WHERE tenant_id=@tenant",new{tenant}));
         Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.write_attempt WHERE tenant_id=@tenant",new{tenant}));
         Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.entity_link WHERE tenant_id=@tenant",new{tenant}));
@@ -269,7 +312,7 @@ public sealed class HistoricalBundleMigrationTests
               'manifest',(SELECT to_jsonb(b) FROM execution.bundle_plan_manifest b WHERE tenant_id=@tenant AND plan_id=@planId))::text
             """,new{tenant,planId},cancellationToken:ct));
         Task<string?> ApprovalSnapshotAsync()=>owner.ExecuteScalarAsync<string>(new CommandDefinition("""
-            SELECT jsonb_build_object('plans',(SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM execution.migration_plan p WHERE tenant_id=@tenant),
+            SELECT jsonb_build_object('plans',(SELECT jsonb_agg(to_jsonb(p)-'bundle_logical_contract' ORDER BY p.id) FROM execution.migration_plan p WHERE tenant_id=@tenant),
               'members',(SELECT jsonb_agg(to_jsonb(m) ORDER BY m.plan_id,m.id) FROM execution.plan_input_member m WHERE tenant_id=@tenant),
               'migrationItems',(SELECT jsonb_agg(to_jsonb(i) ORDER BY i.plan_id,i.id) FROM execution.migration_item i WHERE tenant_id=@tenant),
               'intents',(SELECT jsonb_agg(to_jsonb(x) ORDER BY x.plan_id,x.item_id) FROM execution.bundle_item_intent x WHERE tenant_id=@tenant),

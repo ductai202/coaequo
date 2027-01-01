@@ -333,9 +333,12 @@ public sealed class ConflictCaseIsolationTests
         target.CurrentNamespace=ns;
         var before016=await ConflictHistoryAsync();Assert.NotNull(before016);
         await db.GetService<IMigrator>().MigrateAsync(BundleExecutionEvidenceMigration.Id,ct);
+        Assert.False(await store.ReadyAsync(ct));
+        Assert.Equal(before016,await ConflictHistoryAsync());
+        await db.GetService<IMigrator>().MigrateAsync(BundleLogicalContractPinMigration.Id,ct);
         Assert.True(await store.ReadyAsync(ct));
         Assert.Equal(before016,await ConflictHistoryAsync());
-        await db.GetService<IMigrator>().MigrateAsync(BundleExecutionEvidenceMigration.Id,ct);
+        await db.GetService<IMigrator>().MigrateAsync(BundleLogicalContractPinMigration.Id,ct);
         Assert.Equal(before016,await ConflictHistoryAsync());
         Task<string?> ConflictHistoryAsync()=>owner.ExecuteScalarAsync<string>(new CommandDefinition("""
             SELECT jsonb_build_object('cases',(SELECT jsonb_agg(to_jsonb(c) ORDER BY c.id) FROM review.conflict_case c WHERE tenant_id=@tenant),
