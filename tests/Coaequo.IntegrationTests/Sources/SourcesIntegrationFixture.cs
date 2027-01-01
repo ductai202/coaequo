@@ -12,6 +12,9 @@ using Coaequo.Modules.Sources.Infrastructure;
 using Dapper;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 using Testcontainers.PostgreSql;
@@ -50,7 +53,11 @@ public sealed class SourcesIntegrationFixture : IAsyncLifetime
     public SourcesService Service => new(Store, new DiagnosticObjectStore(Objects), Limits);
     public SnapshotReader Reader => new(Store);
 
-    public async ValueTask InitializeAsync()
+    public ValueTask InitializeAsync()=>InitializeCoreAsync(null);
+
+    internal ValueTask InitializeAtMigrationAsync(string migration)=>InitializeCoreAsync(migration);
+
+    private async ValueTask InitializeCoreAsync(string? migration)
     {
         var ct = TestContext.Current.CancellationToken;
         await Task.WhenAll(_postgres.StartAsync(ct), _objects.StartAsync(ct));
@@ -65,7 +72,12 @@ public sealed class SourcesIntegrationFixture : IAsyncLifetime
             ["Coaequo:S3:Bucket"] = "coaequo-raw", ["Coaequo:S3:AccessKey"] = _access,
             ["Coaequo:S3:SecretKey"] = _secret, ["Coaequo:S3:AllowHttp"] = "true"
         }).Build();
-        await DatabaseMigrator.RunAsync(Config, ct);
+        if(migration is null) await DatabaseMigrator.RunAsync(Config,ct);
+        else
+        {
+            await using var db=new CoaequoDbContext(new DbContextOptionsBuilder<CoaequoDbContext>().UseNpgsql(Owner).Options);
+            await db.GetService<IMigrator>().MigrateAsync(migration,ct);
+        }
         await using var admin = new NpgsqlConnection(Owner);
         await admin.OpenAsync(ct);
         await admin.ExecuteAsync(new CommandDefinition($"ALTER ROLE coaequo_app LOGIN PASSWORD '{password}';", cancellationToken: ct));
