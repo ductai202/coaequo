@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿using System.Diagnostics;
+using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
@@ -421,6 +422,31 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
             Assert.Equal(HttpStatusCode.OK,approvedRisk.StatusCode);
         Assert.Equal(1,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM review.bundle_approval_item WHERE tenant_id=@tenant AND approval_id=@id AND selected",new{tenant,id=riskLearnerApprovalId}));
         Assert.Equal(2,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM review.bundle_approval_item WHERE tenant_id=@tenant AND approval_id=@id AND NOT selected AND state='Held'",new{tenant,id=riskLearnerApprovalId}));
+        // Queue read round-trips must stay bounded as page membership grows, without changing scope/action hints.
+        var fullPage=await MeasureQueueAsync(null);
+        Assert.True(fullPage.Items.Length>=8,"Fixture must contain several real approval records, not just one.");
+        var onePage=await MeasureQueueAsync(fullPage.Items[^2].Id);
+        Assert.Single(onePage.Items);
+        Assert.Equal(fullPage.Items[^1].Id,onePage.Items[0].Id);
+        Assert.Equal(fullPage.Items[^1].ScopeHash,onePage.Items[0].ScopeHash);
+        Assert.Equal(fullPage.Items[^1].IsStale,onePage.Items[0].IsStale);
+        Assert.Equal(fullPage.Items[^1].AllowedActions,onePage.Items[0].AllowedActions);
+        Assert.True(fullPage.Commands>0&&onePage.Commands>0,"Npgsql command activities must be observable; zero is not a pass.");
+        TestContext.Current.TestOutputHelper?.WriteLine($"Queue command count: {fullPage.Items.Length} rows -> {fullPage.Commands}, one row -> {onePage.Commands}");
+        Assert.True(fullPage.Commands<=onePage.Commands+3,$"Queue command growth: {fullPage.Commands} vs {onePage.Commands}");
+        // Compare freshness/actions of current, expired historical and policy-stale/transfer receipts to single-detail reads.
+        foreach(var checkId in new[]{highRiskId,firstApprovalId,renewedId,staleId})
+        {
+            var row=Assert.Single(fullPage.Items,x=>x.Id==checkId);
+            var detail=await approving.GetFromJsonAsync<Coaequo.Modules.Review.Contracts.BundleApprovalView>($"/api/v1/bundle-approvals/{checkId}",ct);
+            Assert.NotNull(detail);
+            Assert.Equal(detail.State,row.State);Assert.Equal(detail.IsStale,row.IsStale);
+            Assert.Equal(detail.ScopeHash,row.ScopeHash);Assert.Equal(detail.AllowedActions,row.AllowedActions);
+        }
+        var queueHttp=await approving.GetFromJsonAsync<JsonElement>("/api/v1/bundle-approvals",ct);
+        Assert.Equal(fullPage.Items.Select(x=>x.Id),queueHttp.GetProperty("items").EnumerateArray().Select(x=>x.GetProperty("id").GetGuid()));
+        var foreignQueue=await foreign.GetFromJsonAsync<JsonElement>("/api/v1/bundle-approvals",ct);
+        Assert.Empty(foreignQueue.GetProperty("items").EnumerateArray());
         // --- Raw coaequo_app SQL guard checks for migration 015 ---
         await using (var raw=new NpgsqlConnection(fixture.Owner))
         {
@@ -474,6 +500,22 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
         Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.entity_link WHERE tenant_id=@tenant",new{tenant}));
         Assert.Equal(0,await targetDb.ExecuteScalarAsync<int>("SELECT count(*)::int FROM simulator.typed_effect_receipt"));
 
+        async Task<(Coaequo.Modules.Review.Contracts.BundleApprovalSummary[] Items,int Commands)> MeasureQueueAsync(Guid? cursor)
+        {
+            using var marker=new Activity("synthetic.queue.probe").SetIdFormat(ActivityIdFormat.W3C).Start();
+            var commands=0;
+            using var listener=new ActivityListener
+            {
+                ShouldListenTo=source=>source.Name.StartsWith("Npgsql",StringComparison.Ordinal),
+                Sample=(ref ActivityCreationOptions<ActivityContext> _)=>ActivitySamplingResult.AllData,
+                ActivityStopped=activity=>{if(activity.TraceId==marker.TraceId&&activity.Kind==ActivityKind.Client)Interlocked.Increment(ref commands);}
+            };
+            ActivitySource.AddActivityListener(listener);
+            using var serviceScope=api.Services.CreateScope();
+            var service=serviceScope.ServiceProvider.GetRequiredService<BundleApprovalService>();
+            var page=await service.ListAsync(new CurrentScope(reviewer,tenant,"Synthetic reviewer","A",["Approver"],false,"test"),cursor,ct);
+            return(page.ToArray(),commands);
+        }
         async Task<SnapshotView> ImportTwoValidAsync()
         {
             using var create=await engine.PostAsJsonAsync("/api/v1/connections",new{name="Synthetic two courses",kind="CsvSource",sourceSystem="LegacyTms",entityKind="course"},ct);

@@ -84,6 +84,18 @@ internal static class BundleApprovalRepository
             new { tenant = tx.TenantId, approvalId }, ct))
         ?? throw new ScopeException("bundle_approval_not_found", 404);
 
+    internal static async Task<BundleApprovalScopeRecord[]> GetScopesAsync(ScopedTransaction tx,Guid[] ids,CancellationToken ct)=>
+        (await tx.Connection.QueryAsync<BundleApprovalScopeRecord>(Sql(tx,
+            "SELECT "+ScopeColumns+" FROM review.bundle_approval_scope WHERE tenant_id=@tenant AND approval_id=ANY(@ids)",
+            new{tenant=tx.TenantId,ids},ct))).ToArray();
+
+    internal static async Task<HashSet<Guid>> PlansWithExecutionOrTransferAsync(ScopedTransaction tx,Guid[] ids,CancellationToken ct)=>
+        (await tx.Connection.QueryAsync<Guid>(Sql(tx,"""
+            SELECT predecessor_plan_id FROM execution.bundle_item_transfer WHERE tenant_id=@tenant AND predecessor_plan_id=ANY(@ids)
+            UNION
+            SELECT i.plan_id FROM execution.target_effect e JOIN execution.migration_item i
+                ON i.tenant_id=e.tenant_id AND i.id=e.item_id WHERE i.tenant_id=@tenant AND i.plan_id=ANY(@ids)
+            """,new{tenant=tx.TenantId,ids},ct))).ToHashSet();
     internal static async Task<BundleApprovalItemRecord[]> GetItemsAsync(ScopedTransaction tx, Guid approvalId, CancellationToken ct) =>
         (await tx.Connection.QueryAsync<BundleApprovalItemRecord>(Sql(tx,
             "SELECT " + ItemColumns + """

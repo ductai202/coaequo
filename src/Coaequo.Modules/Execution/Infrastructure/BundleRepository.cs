@@ -35,6 +35,15 @@ internal static class BundleRepository
          FROM execution.migration_plan WHERE tenant_id=@tenant AND plan_shape=2 AND (@cursor::uuid IS NULL OR id<@cursor)
          ORDER BY id DESC LIMIT 101
         """,new{tenant=tx.TenantId,cursor},ct))).ToArray();
+    internal static async Task<BundleHeader[]> GetManyAsync(ScopedTransaction tx,Guid[] ids,CancellationToken ct)=>
+        (await tx.Connection.QueryAsync<BundleHeader>(Sql(tx,"SELECT "+HeaderColumns+"""
+         FROM execution.migration_plan WHERE tenant_id=@tenant AND plan_shape=2 AND id=ANY(@ids)
+        """,new{tenant=tx.TenantId,ids},ct))).ToArray();
+    internal static async Task<HashSet<Guid>> CurrentInputPlanIdsAsync(ScopedTransaction tx,Guid[] ids,CancellationToken ct)=>
+        (await tx.Connection.QueryAsync<Guid>(Sql(tx,"""
+            SELECT id FROM execution.migration_plan WHERE tenant_id=@tenant AND plan_shape=2 AND id=ANY(@ids)
+              AND execution.bundle_inputs_current_014(@tenant,id)
+            """,new{tenant=tx.TenantId,ids},ct))).ToHashSet();
     internal static async Task<BundleMember[]> MembersAsync(ScopedTransaction tx,Guid id,CancellationToken ct)=>
         (await tx.Connection.QueryAsync<BundleMember>(Sql(tx,"SELECT "+MemberColumns+"""
          FROM execution.plan_input_member WHERE tenant_id=@tenant AND plan_id=@id ORDER BY id

@@ -253,17 +253,29 @@ public sealed class BundleApprovalService(Store store, IBundleValidationReader v
     {
         await using var tx = await ReadScopeAsync(scope, ct);
         var rows = await BundleApprovalRepository.ListAsync(tx, cursor, ct);
+        if(rows.Length==0)return [];
         var now = await BundleApprovalRepository.NowAsync(tx, ct);
         var canApprover = scope.HasRole("Approver") && await BusinessPolicyRepository.HasCurrentAnyRoleAsync(tx, scope.ActorId, ["Approver"], ct);
         var canEngineer = scope.HasRole("Engineer") && await BusinessPolicyRepository.HasCurrentAnyRoleAsync(tx, scope.ActorId, ["Engineer"], ct);
+        // The page is bounded to 101 approval rows. Read distinct plan/currentness/execution sets once,
+        // and retain the existing exact row order, current-role checks, and fail-closed action hints.
+        var planIds=rows.Select(row=>row.PlanId).Distinct().ToArray();
+        var plans=(await BundleRepository.GetManyAsync(tx,planIds,ct)).ToDictionary(plan=>plan.Id);
+        var receipts=(await BundleApprovalRepository.GetScopesAsync(tx,rows.Select(row=>row.Id).ToArray(),ct))
+            .ToDictionary(receipt=>receipt.ApprovalId);
+        var current=await BusinessPolicyRepository.CurrentAsync(tx,ct);
+        var matchingPolicyIds=current is {IsVerified:true}
+            ? plans.Values.Where(plan=>plan.Policy==current.Pin).Select(plan=>plan.Id).ToArray() : [];
+        var currentInputIds=matchingPolicyIds.Length==0 ? new HashSet<Guid>() :
+            await BundleRepository.CurrentInputPlanIdsAsync(tx,matchingPolicyIds,ct);
+        var executedOrTransferred=await BundleApprovalRepository.PlansWithExecutionOrTransferAsync(tx,planIds,ct);
         var list = new List<BundleApprovalSummary>(rows.Length);
         foreach (var row in rows)
         {
-            var plan = await BundleRepository.GetAsync(tx, row.PlanId, lockRow: false, ct);
-            var scopeRec = await BundleApprovalRepository.GetScopeAsync(tx, row.Id, ct);
-            var fresh = await IsFreshAsync(tx, plan, ct);
-            var hasExecOrTransfer = await BundleApprovalRepository.HasExecutionOrTransferAsync(tx, plan.Id, ct);
-            list.Add(ToSummary(row, plan, scopeRec, scope, now, fresh, hasExecOrTransfer, canApprover, canEngineer));
+            if(!plans.TryGetValue(row.PlanId,out var plan))throw new ScopeException("bundle_plan_not_found",404);
+            if(!receipts.TryGetValue(row.Id,out var scopeRec))throw new ScopeException("bundle_approval_not_found",404);
+            list.Add(ToSummary(row, plan, scopeRec, scope, now, currentInputIds.Contains(plan.Id),
+                executedOrTransferred.Contains(plan.Id), canApprover, canEngineer));
         }
         return list;
     }
