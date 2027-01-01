@@ -8,6 +8,7 @@ using Coaequo.Api;
 using Coaequo.Modules.Infrastructure.Persistence;
 using Coaequo.Modules.Access.Contracts;
 using Coaequo.Modules.Execution.Contracts;
+using Coaequo.Modules.Execution.Infrastructure;
 using Coaequo.Modules.Review.Application;
 using Coaequo.Modules.Review.Contracts;
 using Coaequo.Modules.Review.Domain;
@@ -156,7 +157,7 @@ public sealed class ConflictCaseIsolationTests
             oldDetail.PolicyDigest,oldDetail.EvidenceDigest,"KeepSeparate","Historical distinct learners"),ct);
         var before=await ConflictHistoryAsync();Assert.NotNull(before);
         await db.GetService<IMigrator>().MigrateAsync(ConflictMergeCandidateMigration.Id,ct);
-        Assert.True(await store.ReadyAsync(ct));
+        Assert.False(await store.ReadyAsync(ct));
         Assert.Equal(before,await ConflictHistoryAsync());
         await db.GetService<IMigrator>().MigrateAsync(ConflictMergeCandidateMigration.Id,ct);
         Assert.Equal(before,await ConflictHistoryAsync());
@@ -330,6 +331,12 @@ public sealed class ConflictCaseIsolationTests
         Assert.True(wrongNamespace.IsStale); Assert.Empty(wrongNamespace.AllowedActions);
         Assert.Equal(409,(await Assert.ThrowsAsync<ScopeException>(()=>cases.DecideAsync(scope,caseId,freshDecision,ct))).StatusCode);
         target.CurrentNamespace=ns;
+        var before016=await ConflictHistoryAsync();Assert.NotNull(before016);
+        await db.GetService<IMigrator>().MigrateAsync(BundleExecutionEvidenceMigration.Id,ct);
+        Assert.True(await store.ReadyAsync(ct));
+        Assert.Equal(before016,await ConflictHistoryAsync());
+        await db.GetService<IMigrator>().MigrateAsync(BundleExecutionEvidenceMigration.Id,ct);
+        Assert.Equal(before016,await ConflictHistoryAsync());
         Task<string?> ConflictHistoryAsync()=>owner.ExecuteScalarAsync<string>(new CommandDefinition("""
             SELECT jsonb_build_object('cases',(SELECT jsonb_agg(to_jsonb(c) ORDER BY c.id) FROM review.conflict_case c WHERE tenant_id=@tenant),
                  'generations',(SELECT jsonb_agg(to_jsonb(g) ORDER BY g.case_id,g.id) FROM review.conflict_generation g WHERE tenant_id=@tenant),

@@ -242,8 +242,14 @@ public sealed class HistoricalBundleMigrationTests
         }
         await db.GetService<IMigrator>().MigrateAsync(BundleRequestIdentityMigration.Id,ct);
         await db.GetService<IMigrator>().MigrateAsync(ConflictMergeCandidateMigration.Id,ct);
-        Assert.True(await fixture.Store.ReadyAsync(ct));
+        Assert.False(await fixture.Store.ReadyAsync(ct));
         await db.GetService<IMigrator>().MigrateAsync(ConflictMergeCandidateMigration.Id,ct);
+        var before016=await ApprovalSnapshotAsync();Assert.NotNull(before016);
+        await db.GetService<IMigrator>().MigrateAsync(BundleExecutionEvidenceMigration.Id,ct);
+        Assert.True(await fixture.Store.ReadyAsync(ct));
+        Assert.Equal(before016,await ApprovalSnapshotAsync());
+        await db.GetService<IMigrator>().MigrateAsync(BundleExecutionEvidenceMigration.Id,ct);
+        Assert.Equal(before016,await ApprovalSnapshotAsync());
         Assert.Equal(historicalApproval,await ApprovalSnapshotAsync());
         Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.target_effect WHERE tenant_id=@tenant",new{tenant}));
         Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.write_attempt WHERE tenant_id=@tenant",new{tenant}));

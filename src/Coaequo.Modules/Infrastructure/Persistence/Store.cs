@@ -85,7 +85,7 @@ public sealed class Store : IAsyncDisposable
             await using var cmd = new NpgsqlCommand(
                 "SELECT EXISTS (SELECT 1 FROM public.\"__EFMigrationsHistory\" WHERE \"MigrationId\" = @migration)",
                 connection) { CommandTimeout = 2 };
-            cmd.Parameters.AddWithValue("migration", Coaequo.Modules.Review.Infrastructure.ConflictMergeCandidateMigration.Id);
+            cmd.Parameters.AddWithValue("migration", Coaequo.Modules.Execution.Infrastructure.BundleExecutionEvidenceMigration.Id);
             if (await cmd.ExecuteScalarAsync(ct) is not true) return false;
             if (checkIdentity) await ProbeAsync(Identity,"SELECT 1 FROM access.session WHERE FALSE",ct);
             if (checkDiscovery) await ProbeAsync(Discovery,"SELECT 1 FROM execution.work_discovery WHERE FALSE",ct);

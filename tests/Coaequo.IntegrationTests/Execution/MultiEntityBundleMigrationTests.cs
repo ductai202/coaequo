@@ -91,12 +91,28 @@ public sealed class MultiEntityBundleMigrationTests
             Assert.False(await store.ReadyAsync(ct)); // 015 does not contain exact request identity evidence.
             await db.GetService<IMigrator>().MigrateAsync(BundleRequestIdentityMigration.Id,ct);
             Assert.False(await store.ReadyAsync(ct)); // 015a precedes audit-only candidate schema.
+            await db.GetService<IMigrator>().MigrateAsync(ConflictMergeCandidateMigration.Id,ct);
+            Assert.False(await store.ReadyAsync(ct)); // 015b precedes inert execution evidence.
+            var v1Before=await V1SnapshotAsync();Assert.NotNull(v1Before);
+            await db.GetService<IMigrator>().MigrateAsync(BundleExecutionEvidenceMigration.Id,ct);
+            Assert.Equal(v1Before,await V1SnapshotAsync());
         }
-        var migration=latest?ConflictMergeCandidateMigration.Id:MultiEntityBundleMigration.Id;
+        var migration=latest?BundleExecutionEvidenceMigration.Id:MultiEntityBundleMigration.Id;
         await db.GetService<IMigrator>().MigrateAsync(migration,ct);
         await db.GetService<IMigrator>().MigrateAsync(migration,ct);
         Assert.Equal(latest,await store.ReadyAsync(ct));
         Assert.Contains(Required, await db.Database.GetAppliedMigrationsAsync(ct));
+
+        Task<string?> V1SnapshotAsync()=>owner.ExecuteScalarAsync<string?>("""
+            SELECT jsonb_build_object('plans',(SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM execution.migration_plan p WHERE tenant_id=@tenant),
+              'items',(SELECT jsonb_agg(to_jsonb(i) ORDER BY i.id) FROM execution.migration_item i WHERE tenant_id=@tenant),
+              'approvals',(SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM review.approval a WHERE tenant_id=@tenant),
+              'remaining',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.approval_id,r.item_id) FROM review.approval_remaining_item r WHERE tenant_id=@tenant),
+              'effects',(SELECT jsonb_agg(to_jsonb(e) ORDER BY e.id) FROM execution.target_effect e WHERE tenant_id=@tenant),
+              'attempts',(SELECT jsonb_agg(to_jsonb(a) ORDER BY a.effect_id,a.number) FROM execution.write_attempt a WHERE tenant_id=@tenant),
+              'owners',(SELECT jsonb_agg(to_jsonb(o) ORDER BY o.namespace_id,o.entity,o.identity) FROM execution.target_identity_owner o WHERE tenant_id=@tenant),
+              'pins',(SELECT jsonb_agg(to_jsonb(p) ORDER BY p.namespace_id,p.entity,p.source_connection_id,p.source_external_id) FROM execution.source_identity_pin p WHERE tenant_id=@tenant))::text
+            """,args);
 
         var history = await owner.QuerySingleAsync<Historical>("""
             SELECT p.plan_shape AS PlanShape,p.content_hash AS ContentHash,p.approval_id AS CurrentApproval,
@@ -125,6 +141,7 @@ public sealed class MultiEntityBundleMigrationTests
             Assert.Contains(BundleApprovalScopeMigration.Id,await db.Database.GetAppliedMigrationsAsync(ct));
             Assert.Contains(BundleRequestIdentityMigration.Id,await db.Database.GetAppliedMigrationsAsync(ct));
             Assert.Contains(ConflictMergeCandidateMigration.Id,await db.Database.GetAppliedMigrationsAsync(ct));
+            Assert.Contains(BundleExecutionEvidenceMigration.Id,await db.Database.GetAppliedMigrationsAsync(ct));
             Assert.Equal(1,await owner.ExecuteScalarAsync<int>("SELECT approval_shape FROM review.approval WHERE tenant_id=@tenant AND id=@original",args));
             Assert.Equal(1,await owner.ExecuteScalarAsync<int>("SELECT approval_shape FROM review.approval WHERE tenant_id=@tenant AND id=@renewal",args));
             Assert.Equal(args.hash,await owner.ExecuteScalarAsync<string>("SELECT content_hash FROM mapping.mapping_version WHERE tenant_id=@tenant AND mapping_id=@mapping AND mapping_shape=1 AND policy_version=3",args));
