@@ -76,7 +76,7 @@ public sealed class HistoricalBundleMigrationTests
                 s.AddHttpClient("coaequo-local-simulator").ConfigurePrimaryHttpMessageHandler(()=>simulator.Server.CreateHandler());
             });
         });
-        using var engine=Client("creator");using var approving=Client("reviewer");
+        using var engine=Client("creator");using var approving=Client("reviewer");using var asking=Client("requester");
         using var source=await engine.PostAsJsonAsync("/api/v1/connections",new{name="Historical synthetic source",kind="CsvSource",sourceSystem="LegacyTms",entityKind="course"},ct);
         Assert.Equal(HttpStatusCode.Created,source.StatusCode);
         var sourceId=(await source.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
@@ -136,12 +136,35 @@ public sealed class HistoricalBundleMigrationTests
             expectedPlanVersion=pending.GetProperty("planVersion").GetInt64(),expectedApprovalVersion=pending.GetProperty("approvalVersion").GetInt64(),
             contentHash=pending.GetProperty("contentHash").GetString(),decision="approve",reason="Historical independent approval"},ct))
             Assert.Equal(HttpStatusCode.OK,decided.StatusCode);
+        // Advance only synthetic fixture time for the pre-dispatch expiry case; the original decision and scope remain intact.
+        Assert.Equal(1,await owner.ExecuteAsync(new CommandDefinition("UPDATE review.approval SET expires_at=clock_timestamp()-interval '1 second' WHERE tenant_id=@tenant AND id=@initial",new{tenant,initial},cancellationToken:ct)));
+        var renewal=Guid.NewGuid();long historicalPlanVersion;long historicalApprovalVersion;string historicalContentHash;
+        await using(var tx=await fixture.Store.OpenAsync(tenant,ct)){
+            var plan=await BundleRepository.GetAsync(tx,planId,false,ct);
+            var prior=await BundleApprovalRepository.FindAsync(tx,initial,false,ct);
+            var priorScope=await BundleApprovalRepository.GetScopeAsync(tx,initial,ct);
+            var scope=BundleApprovalScope.Create(priorScope.ToPlanPin(),policy,priorScope.ToCounts(),await BundleApprovalRepository.ReadPlanItemsAsync(tx,planId,ct));
+            Assert.Equal(priorScope.ScopeDigest,scope.ScopeDigest);
+            historicalPlanVersion=plan.Version;historicalApprovalVersion=prior.Version;historicalContentHash=prior.ContentHash;
+            await Stage015ReceiptAsync(tx,renewal,plan.Version,scope,requester,initial,ct);
+            await tx.CommitAsync(ct);
+        }
+        var renewed=await approving.GetFromJsonAsync<JsonElement>($"/api/v1/bundle-approvals/{renewal}",ct);
+        Assert.Equal(initial,renewed.GetProperty("supersedesApprovalId").GetGuid());
+        using(var decided=await approving.PostAsJsonAsync($"/api/v1/bundle-approvals/{renewal}/decision",new{
+            expectedPlanVersion=renewed.GetProperty("planVersion").GetInt64(),expectedApprovalVersion=renewed.GetProperty("approvalVersion").GetInt64(),
+            contentHash=renewed.GetProperty("contentHash").GetString(),decision="approve",reason="Historical independent renewal approval"},ct))
+            Assert.Equal(HttpStatusCode.OK,decided.StatusCode);
         var historicalApproval=await ApprovalSnapshotAsync();
         Assert.NotNull(historicalApproval);
         await db.GetService<IMigrator>().MigrateAsync(BundleRequestIdentityMigration.Id,ct);
         Assert.True(await fixture.Store.ReadyAsync(ct));
         Assert.Equal(historicalApproval,await ApprovalSnapshotAsync());
         Assert.Null(await owner.ExecuteScalarAsync<string?>(new CommandDefinition("SELECT renewal_request_digest FROM review.bundle_approval_scope WHERE tenant_id=@tenant AND approval_id=@initial",new{tenant,initial},cancellationToken:ct)));
+        Assert.Equal(2,await owner.ExecuteScalarAsync<int>(new CommandDefinition("SELECT count(*)::int FROM review.bundle_approval_scope WHERE tenant_id=@tenant AND plan_id=@planId AND renewal_request_digest IS NULL",new{tenant,planId},cancellationToken:ct)));
+        using(var replay=await asking.PostAsJsonAsync($"/api/v1/bundle-approvals/{initial}/renewals",new{
+            expectedPlanVersion=historicalPlanVersion,expectedApprovalVersion=historicalApprovalVersion,contentHash=historicalContentHash,reason="Synthetic historical scope"},ct))
+            Assert.Equal(HttpStatusCode.Conflict,replay.StatusCode); // historical request identity is unproven, never fabricate it.
         await db.GetService<IMigrator>().MigrateAsync(BundleRequestIdentityMigration.Id,ct);
         Assert.Equal(historicalApproval,await ApprovalSnapshotAsync());
         Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.target_effect WHERE tenant_id=@tenant",new{tenant}));
