@@ -153,3 +153,19 @@ Independent Astra 6.2 read-only review of `15435e2` identified three P1 gaps (su
 | `2941502` complete live-browser test prerequisites | Tracked config separates ordinary stack 3 tests and dedicated T05 1 test. Missing-stack-URL discovery explicitly rejected; incomplete five-fixture input produced expected 1/1 failing test before any navigation. YAML parsed offline and prerequisites confirmed before native gate. Full Release build 0 warnings/errors (33.28s), Unit 105/105 and Architecture 4/4 pass from rebuilt binaries. | Hosted CI and complete live synthetic DB/browser test not rerun. No effect, dispatch, migration or backend change; no T05 acceptance. |
 
 The remaining backend replay concerns and queue scaling, expired Pending renewal evidence, populated 014→015 V2 upgrade and item-level high-risk matrix are open. Do not count a negative harness failure as an executed live workflow or infer that the original fixture-auth browser smoke proves OIDC. Preserve the planned 016 execution gate, and no push without authorization.
+
+
+## T05 ADR0052 additive request identity (2027-01-01 15:46 VN)
+
+Owner selected additive pre-016 migration (A), recorded in [ADR0052](../adr/0052-exact-t05-request-replay.md), commit `3f95b60`. Implementation commit `1e65fb1`: 015a additive schema, versioned request identity for the existing successor and renewal flows, exact historical receipt lookup, no new execution authority or change to 015. Old receipt identity is not fabricated. Existing immutable and role/scope gates remain. No production data or dispatch.
+
+| Gate | Actual observed evidence |
+| --- | --- |
+| Full Release solution build | 0 errors/warnings, 28.66 s. |
+| Unit + architecture | 107/107 + 4/4, no failures/skips (2.259s + 7.053s); includes two request identity tests. |
+| T05 synthetic HTTP/DB | 1/1 pass (21.460s), new exact and concurrent retry, changed successor mapping/version/renewal reason conflict, simulated unavailable target replay with no target calls, expired Pending renewal. |
+| V1 historical 010→015→015a migration + 011 guard | 2/2 pass (15.767s), 015 readiness false before 015a and latest readiness true; V1 historical preservation tested. Does not establish populated V2 history upgrade. |
+| Complete dedicated live-browser T05 E2E | 1/1 pass (24.619s), existing local Edge via tracked config, built Angular plus disposable synthetic Kestrel, PG18, S3 and simulator, no route mocks and zero V2 target effects. Fixture auth, not Dex/OIDC proof. |
+| Re-review | Astra 6.2 GO for the 3 reviewed P1 code corrections, no new P1 found. T05 unconditional GO withheld for missing populated V2 upgrade, item risk matrix, queue performance and hosted CI evidence. |
+
+Remaining gate: actual populated 014→015→015a V2 history upgrade, including preexisting V2 approval/renewal/successor history and unproven historical replay conflict; do not substitute the populated V1 migration test. General integration regressions being run sequentially with resource checks. No push, no 016 dispatch and no production-readiness claim.
