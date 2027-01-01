@@ -110,6 +110,32 @@ public sealed class BundleApprovalScopeTests
     }
 
     [Theory]
+    [InlineData("login_email_change_held")]
+    [InlineData("deactivation_held")]
+    [InlineData("unsupported_high_risk_action")]
+    [InlineData("learner_name_conflict")]
+    [InlineData("similarity_requires_review")]
+    public void Held_risk_evidence_remains_excluded_and_committed_to_exact_scope(string reason)
+    {
+        var policy=Policy(2);var pin=Pin(policy);
+        var item=Items()[2] with{ReasonCode=reason,CaseId=Case,CaseVersion=2};
+        var scope=BundleApprovalScope.Create(pin,policy,Counts(),Replace(Items(),2,item));
+        Assert.Equal(new[]{ItemId(1),ItemId(2)},scope.SelectedItems.Select(x=>x.Id));
+        var excluded=Assert.Single(scope.ExcludedItems,x=>x.Id==item.Id);
+        Assert.Equal(item,excluded);Assert.Equal("none",excluded.Operation);Assert.Null(excluded.LogicalDigest);
+        Assert.NotEqual(scope.ScopeDigest,BundleApprovalScope.Create(pin,policy,Counts(),Replace(Items(),2,item with{CaseVersion=3})).ScopeDigest);
+        Assert.Throws<BundleApprovalScopeException>(()=>BundleApprovalScope.Create(pin,policy,Counts(),Replace(Items(),2,item with{CaseVersion=null})));
+    }
+
+    [Fact]
+    public void Unrecognized_policy_contract_is_not_an_override_for_approval_scope()
+    {
+        var policy=Policy(2);var pin=Pin(policy);
+        var unsupported=policy with{PolicyContract="synthetic-exception-v1"};
+        var denied=Assert.Throws<BundleApprovalScopeException>(()=>BundleApprovalScope.Create(pin,unsupported,Counts(),Items()));
+        Assert.Equal("approval_policy_pin_invalid",denied.Code);
+    }
+    [Theory]
     [InlineData(1,true)]
     [InlineData(2,false)]
     [InlineData(3,false)]
