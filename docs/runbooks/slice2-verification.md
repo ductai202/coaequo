@@ -169,3 +169,24 @@ Owner selected additive pre-016 migration (A), recorded in [ADR0052](../adr/0052
 | Re-review | Astra 6.2 GO for the 3 reviewed P1 code corrections, no new P1 found. T05 unconditional GO withheld for missing populated V2 upgrade, item risk matrix, queue performance and hosted CI evidence. |
 
 Remaining gate: actual populated 014→015→015a V2 history upgrade, including preexisting V2 approval/renewal/successor history and unproven historical replay conflict; do not substitute the populated V1 migration test. General integration regressions being run sequentially with resource checks. No push, no 016 dispatch and no production-readiness claim.
+
+## T05 supplemental integration regression completion (2027-01-01 18:44 VN)
+
+The frozen Release binary from code commit `1e65fb1` / documentation checkpoint `3545768` completed all 23 supplemental non-scale integration test classes in sequential runs, without failures. The earlier 13 classes passed before a deliberate resource pause; after disk cleanup and available-memory recovery, the remaining 10 classes completed with 23 distinct tests, 0 errors/failures/skips/not-run:
+
+| Test class | Passed | Elapsed |
+| --- | ---: | ---: |
+| Persistence.TenantFairAdmissionTests | 2/2 | 31.476s |
+| Persistence.TenantIsolationTests | 2/2 | 23.572s |
+| Review.ConflictCaseIsolationTests | 1/1 | 31.319s |
+| Review.PolicyRevisionTests | 2/2 | 19.872s |
+| Simulator.TargetContractTests | 7/7 | 51.784s |
+| Simulator.TypedTargetContractTests | 3/3 | 36.302s |
+| Sources.ImportResumeTests | 2/2 | 21.384s |
+| Sources.SourceApiTests | 1/1 | 21.389s |
+| Sources.TypedSourceImportTests | 1/1 | 20.807s |
+| Sources.UploadLimitsTests | 2/2 | 17.061s |
+
+Each used the existing Release integration runner, `-parallelMode none -class Coaequo.IntegrationTests.<class>`, `DOCKER_API_VERSION=1.43`, disposable synthetic fixtures. PolicyRevision was not started on the first resource-guard refusal (1.437 GiB RAM / 9.10%); it ran successfully after two healthy readings. Final resource sample: 2.976 GiB RAM / 18.85%, C: 16.33 GiB free and D: 25.68 GiB free; no listed running containers or .NET test processes. The optional `Sources.SourceScaleTests` 10k/100k source-only load was **not rerun** because RAM was below the 4 GiB / 25% load gate. The preceding S01 100k evidence remains historical, not fresh S02 load evidence.
+
+The full non-scale regression completion does not close the distinct populated historical V2 014 -> 015 -> 015a migration, item high-risk matrix, queue performance and hosted CI gates. No 016 dispatch, production readiness claim or remote push.
