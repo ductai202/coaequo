@@ -109,6 +109,7 @@ Owner approved the review corrections (0040–0043) and mode-aware ownership cla
 | [0052](0052-exact-t05-request-replay.md) | Additive durable exact-request replay evidence before dispatch | S02 T05 | Accepted design, owner selected A 2027-01-01; runtime gates pending |
 | [0053](0053-audit-only-merge-candidate.md) | Record potential learner merge as audit-only Held receipt | S02 T03/T05 | Accepted design, owner selected A 2027-01-01; local targeted evidence green, hosted CI pending |
 | [0054](0054-partial-bundle-expiry-successor.md) | Park expired partially executed bundle; fresh successor | S02 T06/T07 | Accepted design, owner selected A 2027-01-01; implementation and runtime gates pending |
+| [0055](0055-policy-exceptions-fail-closed.md) | No direct policy override; supported new revision and independent revalidation/approval | S02 onward | Accepted design, owner selected A 2027-01-01; existing bounded behavior retained |
 
 Refinements use shipped schema 010 and green CI at `eef8d27`. Earlier decisions remain historical. No model, connector or production deployment automatically approved.
 

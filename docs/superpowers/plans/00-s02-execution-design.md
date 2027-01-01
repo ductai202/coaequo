@@ -111,7 +111,7 @@ Acceptance: actual PG/TestServer on disposable fixtures, fresh/populated 014→0
 
 ## 016 T06 preflight after ADR0053 (2027-01-01 19:37 VN)
 
-Independent Astra 6.2 read-only review: current repo uses V1 ExecutionDispatcher, PlanControlService, ExactReplay, UnknownWriteRecovery and SimulatorTargetAdapter; IBundleTargetReader is read-only. Existing DispatchEnabled and worker composition are not V2 permission. 014 validation, 015 approval, 015a exact replay and 015b audit-only candidate are distinct gates. [ADR0054](../../adr/0054-partial-bundle-expiry-successor.md) records owner A: park on partial execution expiry, fresh successor/approval/Operator; ADR0051 remains before dispatch only. Policy exceptions are a separate owner choice; current rules fail closed. No implementation or runtime evidence is asserted below.
+Independent Astra 6.2 read-only review: current repo uses V1 ExecutionDispatcher, PlanControlService, ExactReplay, UnknownWriteRecovery and SimulatorTargetAdapter; IBundleTargetReader is read-only. Existing DispatchEnabled and worker composition are not V2 permission. 014 validation, 015 approval, 015a exact replay and 015b audit-only candidate are distinct gates. [ADR0054](../../adr/0054-partial-bundle-expiry-successor.md) records owner A: park on partial execution expiry, fresh successor/approval/Operator; ADR0051 remains before dispatch only. [ADR0055](../../adr/0055-policy-exceptions-fail-closed.md) owner selected A: policy exceptions remain fail-closed; supported new revision must be independently revalidated and approved, never a direct waiver. No implementation or runtime evidence is asserted below.
 
 | Increment / commit | Scope and exact acceptance before next increment |
 | --- | --- |
