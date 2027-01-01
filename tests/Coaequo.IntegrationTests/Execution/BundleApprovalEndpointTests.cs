@@ -26,12 +26,15 @@ using Npgsql;
 namespace Coaequo.IntegrationTests.Execution;
 
 /// <summary>Initial independent approval via normal scoped synthetic HTTP workflows, no target writes.</summary>
-public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixture):IClassFixture<SourcesIntegrationFixture>
+public sealed class BundleApprovalEndpointTests
 {
     [Fact]
     public async Task Exact_initial_bundle_approval_is_independent_current_immutable_and_validation_only()
     {
         var ct=TestContext.Current.CancellationToken;
+        // Both cases mutate business-policy revisions and approval history. Never share the database.
+        await using var fixture=new SourcesIntegrationFixture();
+        await fixture.InitializeAsync();
         var tenant=fixture.TenantA; var creator=fixture.ActorA; var requester=Guid.NewGuid();
         var reviewer=Guid.NewGuid();var steward=Guid.NewGuid();var admin=Guid.NewGuid();var oper=Guid.NewGuid();
         await using var owner=new NpgsqlConnection(fixture.Owner);await owner.OpenAsync(ct);
@@ -48,6 +51,8 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
             """,new{tenant,creator,requester,reviewer,steward,admin,oper});
         var stewardship=new CurrentScope(steward,tenant,"Synthetic Steward","Tenant A",["Steward"],false,"test");
         var policyService=new BusinessPolicyService(fixture.Store);
+        // Each case must begin with independent policy history, regardless of execution order.
+        Assert.Null(await policyService.GetCurrentAsync(stewardship,ct));
         var policy=(await policyService.ActivateSyntheticAsync(stewardship,0,100,"Synthetic initial policy",ct)).Pin;
 
         await owner.ExecuteAsync("CREATE DATABASE simulator_bundle_approval_fixture");
@@ -735,6 +740,9 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
         }
         Assert.True(File.Exists(Path.Combine(webRoot, "index.html")), "COAEQUO_T05_WEBROOT must contain the built Angular index.html.");
         var ct=TestContext.Current.CancellationToken;
+        // Both cases mutate business-policy revisions and approval history. Never share the database.
+        await using var fixture=new SourcesIntegrationFixture();
+        await fixture.InitializeAsync();
         var tenant=fixture.TenantA; var creator=fixture.ActorA; var requester=Guid.NewGuid();
         var reviewer=Guid.NewGuid(); var steward=Guid.NewGuid(); var admin=Guid.NewGuid(); var oper=Guid.NewGuid();
         await using var owner=new NpgsqlConnection(fixture.Owner);await owner.OpenAsync(ct);
@@ -751,8 +759,9 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
             """,new{tenant,creator,requester,reviewer,steward,admin,oper});
         var stewardship=new CurrentScope(steward,tenant,"E2E Steward","Tenant A",["Steward"],false,"test");
         var policyService=new BusinessPolicyService(fixture.Store);
-        var existingPolicy=await policyService.GetCurrentAsync(stewardship,ct);
-        var policy=(await policyService.ActivateSyntheticAsync(stewardship,existingPolicy?.Revision??0,100,"E2E synthetic policy",ct)).Pin;
+        // Each case must begin with independent policy history, regardless of execution order.
+        Assert.Null(await policyService.GetCurrentAsync(stewardship,ct));
+        var policy=(await policyService.ActivateSyntheticAsync(stewardship,0,100,"E2E synthetic policy",ct)).Pin;
 
         var simDbName="simulator_t05_e2e_"+Guid.NewGuid().ToString("N")[..8];
         await owner.ExecuteAsync($"CREATE DATABASE {simDbName}");
