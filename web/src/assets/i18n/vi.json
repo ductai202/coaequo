@@ -291,6 +291,8 @@
   "conflictSelectLink": "Chọn liên kết đã xác minh",
   "conflictVerifiedEvidence": "Bằng chứng đã xác minh",
   "conflictSelectPlaceholder": "Chọn một liên kết đã xác minh",
+  "conflictRecordMergeCandidate": "Ghi nhận nghi vấn trùng hồ sơ (tiếp tục giữ lại)",
+  "conflictMergeCandidateHoldOnly": "Vụ việc vẫn được giữ lại. Đây chỉ là bằng chứng, không phải quyết định gộp hoặc quyền thực hiện di chuyển.",
   "conflictNoTargetWrite": "Thao tác chỉ ghi nhận quyết định. Không ghi, gộp, vô hiệu hóa hoặc xóa giá trị bản ghi đích, không phê duyệt kế hoạch hay khởi chạy đợt di chuyển.",
   "conflictReviewDecision": "Xem lại quyết định",
   "conflictSaveDecision": "Lưu quyết định",

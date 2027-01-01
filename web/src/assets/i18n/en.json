@@ -291,6 +291,8 @@
   "conflictSelectLink": "Select verified link",
   "conflictVerifiedEvidence": "Verified evidence",
   "conflictSelectPlaceholder": "Choose a verified link",
+  "conflictRecordMergeCandidate": "Record possible duplicate (hold only)",
+  "conflictMergeCandidateHoldOnly": "The case stays held. This is evidence only, not a merge decision or authorization to migrate.",
   "conflictNoTargetWrite": "This records a decision only. It does not write, merge, deactivate or clear target records, approve a migration plan, or start a run.",
   "conflictReviewDecision": "Review decision",
   "conflictSaveDecision": "Save decision",

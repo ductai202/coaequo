@@ -223,3 +223,35 @@ test('keyboard form and modal support return focus and 200 percent zoom', async 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   check();
 });
+
+test('merge candidate records an evidence-bound hold only; English/Vietnamese draft and receipt stay explicit', async ({ page }) => {
+  const requests: unknown[] = [];
+  const candidateEvidence = [evidence[0], { ...evidence[0], id: 'source-row-2', sourceSystem: 'LegacyLms', sourceConnectionId: 'lms-a', snapshotId: 'snapshot-b', identityDisplay: 'masked-other' }];
+  const candidateActions = ['Hold', 'KeepSeparate', 'MergeCandidate'];
+  const candidateDetail = { ...detail, risk: 'Review', evidence: candidateEvidence, allowedActions: candidateActions };
+  const check = await setupApi(page, {
+    'GET /cases/case-a': candidateDetail,
+    'POST /cases/case-a/decisions': req => {
+      requests.push(req.postDataJSON());
+      return { ...saved('MergeCandidate', 'Record evidence only'), state: 'Held', allowedActions: candidateActions, evidence: candidateEvidence };
+    },
+  }, steward);
+  await page.goto('/cases/case-a');
+  await choose(page, 'Record possible duplicate (hold only)', 'Record evidence only');
+  await expect(page.getByRole('radio', { name: 'Hold for review', exact: true })).toBeVisible();
+  await expect(page.locator('form').getByText('The case stays held. This is evidence only, not a merge decision or authorization to migrate.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'VI', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'Ghi nhận nghi vấn trùng hồ sơ (tiếp tục giữ lại)', exact: true })).toBeChecked();
+  await expect(page.locator('form').getByText('Vụ việc vẫn được giữ lại. Đây chỉ là bằng chứng, không phải quyết định gộp hoặc quyền thực hiện di chuyển.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'EN', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Reason', exact: true })).toHaveValue('Record evidence only');
+  await page.getByRole('button', { name: 'Review decision', exact: true }).click();
+  await expect(page.getByRole('dialog').getByText('The case stays held. This is evidence only, not a merge decision or authorization to migrate.', { exact: true })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save decision', exact: true }).click();
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0]).toEqual(payload('MergeCandidate', 'Record evidence only'));
+  await expect(page.getByRole('heading', { name: 'Record possible duplicate (hold only)', exact: true })).toBeVisible();
+  await expect(page.getByText('Record evidence only', { exact: true })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Hold for review', exact: true })).toBeVisible();
+  check();
+});

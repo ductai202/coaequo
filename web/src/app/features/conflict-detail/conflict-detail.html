@@ -103,12 +103,12 @@
             <label class="form-field" for="conflict-reason">{{ i18n.t('reason') }}
               <textarea id="conflict-reason" name="reason" [(ngModel)]="reason" maxlength="256" required [disabled]="change().busy()"></textarea>
             </label>
-            <p class="notice warn">{{ i18n.t('conflictNoTargetWrite') }}</p>
+            <p class="notice warn">{{ i18n.t(action === 'MergeCandidate' ? 'conflictMergeCandidateHoldOnly' : 'conflictNoTargetWrite') }}</p>
             <div class="actions"><button #reviewButton type="submit" class="primary" [disabled]="!valid(item)">{{ i18n.t('conflictReviewDecision') }}</button></div>
           </form>
           <dialog #confirmation aria-labelledby="conflict-confirm-title" aria-describedby="conflict-confirm-help" (close)="restoreFocus()">
             <h2 id="conflict-confirm-title">{{ i18n.t('conflictReviewDecision') }}</h2>
-            <p class="notice warn" id="conflict-confirm-help">{{ i18n.t('conflictNoTargetWrite') }}</p>
+            <p class="notice warn" id="conflict-confirm-help">{{ i18n.t(action === 'MergeCandidate' ? 'conflictMergeCandidateHoldOnly' : 'conflictNoTargetWrite') }}</p>
             @if (action) { <p><strong>{{ i18n.t(actionLabels[action]) }}</strong></p> }
             @if (selectedEvidenceId) { <p><code>{{ selectedEvidenceId }}</code></p> }
             <p style="overflow-wrap:anywhere">{{ reason.trim() }}</p>
@@ -138,7 +138,9 @@
               <div><dt>{{ i18n.t('policy') }}</dt><dd>{{ i18n.number(decision.policyRevision) }} · <code>{{ decision.policyRevisionId }}</code></dd></div>
               @if (decision.selectedEvidenceId) { <div><dt>{{ i18n.t('conflictEvidenceRef') }}</dt><dd><code>{{ decision.selectedEvidenceId }}</code></dd></div> }
             </dl>
-            @if (decision.requiresIndependentApproval) {
+            @if (decision.action === 'MergeCandidate') {
+              <p class="notice warn">{{ i18n.t('conflictMergeCandidateHoldOnly') }}</p>
+            } @else if (decision.requiresIndependentApproval) {
               <p class="notice">{{ i18n.t('conflictIndependentApproval') }}</p>
             }
             <details>

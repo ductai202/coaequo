@@ -93,7 +93,7 @@ export interface PlatformItem extends ActionResource {
   action?: string; happenedAt?: string; actorId?: string; subjectId?: string;
 }
 
-export type ConflictAction = 'Hold' | 'KeepSeparate' | 'SelectVerifiedLink';
+export type ConflictAction = 'Hold' | 'KeepSeparate' | 'MergeCandidate' | 'SelectVerifiedLink';
 export interface ConflictSummary extends ActionResource {
   id: string; entityKind: 'learner' | 'course' | 'enrollment'; reasonCode: string;
   risk: 'Review' | 'High'; state: 'Open' | 'Held' | 'Resolved'; caseVersion: number;

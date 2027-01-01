@@ -1,9 +1,9 @@
 import { MessageKey } from '../../core/locale-service';
 import { ConflictAction } from '../../core/contracts';
 
-export const conflictActions: readonly ConflictAction[] = ['Hold', 'KeepSeparate', 'SelectVerifiedLink'];
+export const conflictActions: readonly ConflictAction[] = ['Hold', 'KeepSeparate', 'MergeCandidate', 'SelectVerifiedLink'];
 export const actionLabels: Record<ConflictAction, MessageKey> = {
-  Hold: 'conflictHold', KeepSeparate: 'conflictKeepSeparate', SelectVerifiedLink: 'conflictSelectLink',
+  Hold: 'conflictHold', KeepSeparate: 'conflictKeepSeparate', MergeCandidate: 'conflictRecordMergeCandidate', SelectVerifiedLink: 'conflictSelectLink',
 };
 export const entityLabels: Record<string, MessageKey> = { learner: 'entityLearners', course: 'entityCourses', enrollment: 'entityEnrollments' };
 export const stateLabels: Record<string, MessageKey> = { Open: 'conflictOpen', Held: 'conflictHeld', Resolved: 'conflictResolved' };
