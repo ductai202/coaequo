@@ -54,7 +54,7 @@ public sealed class ConflictCaseService(Store store,ITargetOutcomeReader target)
         if(input is null || input.ExpectedCaseVersion<=0 || input.ExpectedCaseVersion==long.MaxValue ||
             input.PolicyRevisionId==Guid.Empty || input.PolicyRevision<=0 ||
             !ConflictRules.ValidDigest(input.PolicyDigest) || !ConflictRules.ValidDigest(input.EvidenceDigest) ||
-            input.Action is not("Hold" or "KeepSeparate" or "SelectVerifiedLink") ||
+            input.Action is not("Hold" or "KeepSeparate" or "SelectVerifiedLink" or "MergeCandidate") ||
             (input.Action=="SelectVerifiedLink")!=input.SelectedEvidenceId.HasValue || input.SelectedEvidenceId==Guid.Empty)
             throw new ScopeException("invalid_decision",400);
         var reason=input.Reason?.Trim();
@@ -73,11 +73,14 @@ public sealed class ConflictCaseService(Store store,ITargetOutcomeReader target)
             input.PolicyRevision!=h.PolicyRevision || input.PolicyDigest!=h.PolicyDigest)
             throw new ScopeException("conflict_policy_changed",409);
         var refs=await ConflictRepository.EvidenceAsync(tx,h,ct);
-        if(!proof.Matches(h) || await VerifyClassificationAsync(tx,h,refs,ct) is null || input.EvidenceDigest!=h.EvidenceDigest)
+        var classification=await VerifyClassificationAsync(tx,h,refs,ct);
+        if(!proof.Matches(h) || classification is null || input.EvidenceDigest!=h.EvidenceDigest)
             throw new ScopeException("conflict_evidence_changed",409);
         // 012 disallows V2 links and the only current target adapter speaks V1 learner. Do not pretend
         // a target export (or a stored historic link) is verified current link evidence.
         if(input.Action=="SelectVerifiedLink") throw new ScopeException("verified_link_required",409);
+        if(input.Action=="MergeCandidate" && !CanRecordMergeCandidate(h,refs,classification))
+            throw new ScopeException("invalid_decision",400);
         if(input.Action=="KeepSeparate" && (!h.CanKeepSeparate || h.ReasonCode!="similarity_requires_review" ||
             refs.Select(x=>x.NaturalIdentity).Distinct(StringComparer.Ordinal).Count()!=refs.Length))
             throw new ScopeException("invalid_decision",400);
@@ -320,11 +323,18 @@ public sealed class ConflictCaseService(Store store,ITargetOutcomeReader target)
             ConflictRules.Key(h.NamespaceId,h.EntityKind,classification.Reason,actual)!=h.ConflictKey) return null;
         return classification;
     }
-    private static ConflictSummary Summary(ConflictHeader h,BusinessPolicyRevision? policy,bool steward,bool integral)
+    // A candidate is an audit proposal over distinct current learner source identities. It is not a link or resolution.
+    private static bool CanRecordMergeCandidate(ConflictHeader h,ConflictEvidenceRow[] refs,ConflictClassification? classification)=>
+        classification is {CandidateSharedSignal:true} &&
+        h.EntityKind=="learner" && h.ReasonCode=="similarity_requires_review" && h.CanKeepSeparate &&
+        refs.Length is >=2 and <=20 && refs.All(x=>x.Kind=="SourceRecord" && x.SourceSystem is "LegacyTms" or "LegacyLms" &&
+            !string.IsNullOrWhiteSpace(x.NaturalIdentity)) && refs.Select(x=>x.NaturalIdentity).Distinct(StringComparer.Ordinal).Count()==refs.Length;
+
+    private static ConflictSummary Summary(ConflictHeader h,BusinessPolicyRevision? policy,bool steward,bool integral,bool canRecordMergeCandidate=false)
     {
         var stale=!Current(h,policy)||!integral;
         string[] actions=steward&&!stale && h.State is ("Open" or "Held")
-            ? h.CanKeepSeparate?["Hold","KeepSeparate"]:["Hold"]:[];
+            ? canRecordMergeCandidate?["Hold","KeepSeparate","MergeCandidate"]:h.CanKeepSeparate?["Hold","KeepSeparate"]:["Hold"]:[];
         return new(h.Id,h.EntityKind,h.ReasonCode,h.Risk,h.State,h.CaseVersion,h.EvidenceDigest,h.PolicyRevisionId,
             h.PolicyRevision,h.PolicyDigest,stale,actions);
     }
@@ -336,7 +346,7 @@ public sealed class ConflictCaseService(Store store,ITargetOutcomeReader target)
         var steward=scope.HasRole("Steward") &&
             await BusinessPolicyRepository.HasCurrentAnyRoleAsync(tx,scope.ActorId,["Steward"],ct);
         var classification=await VerifyClassificationAsync(tx,h,refs,ct);
-        var s=Summary(h,policy,steward,classification is not null && provenTarget);
+        var s=Summary(h,policy,steward,classification is not null && provenTarget,CanRecordMergeCandidate(h,refs,classification));
         var identities=refs.Select(x=>x.NaturalIdentity).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         ConflictEvidence Mask(ConflictEvidenceRow x)=>classification is null?x.View:x.View with
         {IdentityDisplay=x.NaturalIdentity is {Length:>=4} value?"#"+(Array.IndexOf(identities,value)+1)+" / ****"+value[^2..]:null,FieldCode=classification.FieldCode};

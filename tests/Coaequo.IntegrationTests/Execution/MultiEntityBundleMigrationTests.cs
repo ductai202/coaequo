@@ -89,8 +89,10 @@ public sealed class MultiEntityBundleMigrationTests
         {
             await db.GetService<IMigrator>().MigrateAsync(BundleApprovalScopeMigration.Id,ct);
             Assert.False(await store.ReadyAsync(ct)); // 015 does not contain exact request identity evidence.
+            await db.GetService<IMigrator>().MigrateAsync(BundleRequestIdentityMigration.Id,ct);
+            Assert.False(await store.ReadyAsync(ct)); // 015a precedes audit-only candidate schema.
         }
-        var migration=latest?BundleRequestIdentityMigration.Id:MultiEntityBundleMigration.Id;
+        var migration=latest?ConflictMergeCandidateMigration.Id:MultiEntityBundleMigration.Id;
         await db.GetService<IMigrator>().MigrateAsync(migration,ct);
         await db.GetService<IMigrator>().MigrateAsync(migration,ct);
         Assert.Equal(latest,await store.ReadyAsync(ct));
@@ -122,6 +124,7 @@ public sealed class MultiEntityBundleMigrationTests
             Assert.Contains(DependencyScopeMigration.Id,await db.Database.GetAppliedMigrationsAsync(ct));
             Assert.Contains(BundleApprovalScopeMigration.Id,await db.Database.GetAppliedMigrationsAsync(ct));
             Assert.Contains(BundleRequestIdentityMigration.Id,await db.Database.GetAppliedMigrationsAsync(ct));
+            Assert.Contains(ConflictMergeCandidateMigration.Id,await db.Database.GetAppliedMigrationsAsync(ct));
             Assert.Equal(1,await owner.ExecuteScalarAsync<int>("SELECT approval_shape FROM review.approval WHERE tenant_id=@tenant AND id=@original",args));
             Assert.Equal(1,await owner.ExecuteScalarAsync<int>("SELECT approval_shape FROM review.approval WHERE tenant_id=@tenant AND id=@renewal",args));
             Assert.Equal(args.hash,await owner.ExecuteScalarAsync<string>("SELECT content_hash FROM mapping.mapping_version WHERE tenant_id=@tenant AND mapping_id=@mapping AND mapping_shape=1 AND policy_version=3",args));

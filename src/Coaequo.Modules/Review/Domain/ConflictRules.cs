@@ -9,10 +9,11 @@ namespace Coaequo.Modules.Review.Domain;
 internal sealed record ConflictRecordKey(Guid SnapshotId,long RowNumber);
 internal sealed record ConflictRecord(string EntityKind,string SourceSystem,Guid SourceConnectionId,Guid SnapshotId,
     long RowNumber,string RecordHash,string SnapshotHash,long SnapshotRevision,long? SourceVersion,string? NaturalIdentity,string? Payload);
-internal sealed record ConflictClassification(string Reason,string Risk,bool CanKeepSeparate,string FieldCode);
+internal sealed record ConflictClassification(string Reason,string Risk,bool CanKeepSeparate,string FieldCode,bool CandidateSharedSignal=false);
 
 internal static class ConflictRules
 {
+    private static readonly char[] CandidateWhitespace="\u0009\u000A\u000B\u000C\u000D\u0020\u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000".ToCharArray();
     // Only source-contained comparisons here. Target export rows are evidence, not authoritative target readback.
     // No heuristic creates a link. Actual target/owner/field evaluator integration belongs to typed validation.
     internal static ConflictClassification? Classify(ConflictRecord[] rows)
@@ -45,8 +46,22 @@ internal static class ConflictRules
                 var cells=Enumerable.Range(0,rows.Length).Select(i=>Cell(i,field)).ToArray();
                 return cells.All(v=>v is not null) && cells.Distinct(StringComparer.OrdinalIgnoreCase).Count()==1;
             }
-            if(Shared("usr_mail")) return new("similarity_requires_review","Review",true,"usr_mail");
-            if(Shared("legal_name")) return new("similarity_requires_review","Review",true,"legal_name");
+            // Candidate-only normalization: explicit Unicode whitespace and ASCII case-folding.
+            // Non-ASCII characters must match exactly. The existing classifier stays unchanged.
+            string? CandidateCell(int i,string field)
+            {
+                if(values[i].GetValueOrDefault(field) is not {Kind:SourceValueKind.Value,Text:{ } raw}) return null;
+                var trimmed=raw.Trim(CandidateWhitespace);
+                return trimmed.Length==0?null:string.Concat(trimmed.Select(c=>c is >= 'A' and <= 'Z'?(char)(c+32):c));
+            }
+            bool CandidateShared(string field)
+            {
+                var cells=Enumerable.Range(0,rows.Length).Select(i=>CandidateCell(i,field)).ToArray();
+                return cells.All(v=>v is not null) && cells.Distinct(StringComparer.Ordinal).Count()==1;
+            }
+            var candidate=CandidateShared("usr_mail")||CandidateShared("legal_name");
+            if(Shared("usr_mail")) return new("similarity_requires_review","Review",true,"usr_mail",candidate);
+            if(Shared("legal_name")) return new("similarity_requires_review","Review",true,"legal_name",candidate);
         }
         return null;
     }

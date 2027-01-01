@@ -61,9 +61,9 @@ public sealed class ConflictCaseIsolationTests
         var config=new Dictionary<string,string?>{["ConnectionStrings:App"]=appCs};
         await using var store=new Store(new ConfigurationBuilder().AddInMemoryCollection(config).Build());
         Assert.False(await store.ReadyAsync(ct));
-        await db.Database.MigrateAsync(ct);
+        await db.GetService<IMigrator>().MigrateAsync(BundleRequestIdentityMigration.Id,ct);
         Assert.Contains("20261231001300_ConflictResolution",await db.Database.GetAppliedMigrationsAsync(ct));
-        Assert.True(await store.ReadyAsync(ct));
+        Assert.False(await store.ReadyAsync(ct)); // 015a precedes audit-only candidate readiness.
 
         var ns=Guid.NewGuid();
         var target=new FixtureOutcomeReader(tenant,ns);
@@ -100,7 +100,7 @@ public sealed class ConflictCaseIsolationTests
                 (@tenant,@destination,'Synthetic target','LearnerSimulator','primary'),
                 (@foreign,@foreignDestination,'Synthetic foreign target','LearnerSimulator','primary');
             """,new{tenant,destination,foreign,foreignDestination});
-        var first=await SeedAsync(tenant,engineer,"LegacyTms","000001","Synthetic Person A","shared@example.invalid",1);
+        var first=await SeedAsync(tenant,engineer,"LegacyTms","000001","Synthetic Person A"," \tSHARED@example.invalid\u00a0",1);
         var second=await SeedAsync(tenant,engineer,"LegacyLms","000002","Synthetic Person B","shared@example.invalid",1);
         var foreignRow=await SeedAsync(foreign,stewardB,"LegacyTms","000002","Foreign Person","shared@example.invalid",1);
         var cases=new ConflictCaseService(store,target);
@@ -123,7 +123,7 @@ public sealed class ConflictCaseIsolationTests
         Assert.Equal("similarity_requires_review",initial.ReasonCode);
         Assert.Equal("Open",initial.State);
         Assert.Equal(1L,initial.CaseVersion);
-        Assert.Equal(new[]{"Hold","KeepSeparate"},initial.AllowedActions);
+        Assert.Contains("Hold",initial.AllowedActions); Assert.Contains("KeepSeparate",initial.AllowedActions);
         Assert.Empty((await Detail(read)).AllowedActions);
         Assert.All(initial.Evidence,x=>{Assert.False(x.IsSelectable);Assert.Contains("****",x.IdentityDisplay);Assert.Equal("usr_mail",x.FieldCode);});
         var reason=new ConflictDecisionInput(initial.CaseVersion,initial.PolicyRevisionId,initial.PolicyRevision,
@@ -147,10 +147,43 @@ public sealed class ConflictCaseIsolationTests
         Assert.Equal("Held",held.State); Assert.Equal(2L,held.CaseVersion);
         Assert.Single(held.Decisions); Assert.Equal(1,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM audit.audit_event WHERE action='conflict.decided'"));
         Assert.Null(await cases.GetCurrentResolutionAsync(scope,caseId,ct));
-        var separate=reason with {ExpectedCaseVersion=held.CaseVersion,Action="KeepSeparate",Reason="Distinct canonical learner identities"};
+        // Populate legacy Hold and KeepSeparate receipts on 015a, then exercise the additive migration.
+        var oldOne=await SeedAsync(tenant,engineer,"LegacyTms","000011","Synthetic Old A","historical@example.invalid",1);
+        var oldTwo=await SeedAsync(tenant,engineer,"LegacyLms","000012","Synthetic Old B","historical@example.invalid",1);
+        var historicalCase=Assert.IsType<Guid>(await cases.OpenFromSealedRowsAsync(engineerScope,destination,[oldOne,oldTwo],ct));
+        var oldDetail=await cases.GetAsync(scope,historicalCase,ct);
+        await cases.DecideAsync(scope,historicalCase,new(oldDetail.CaseVersion,oldDetail.PolicyRevisionId,oldDetail.PolicyRevision,
+            oldDetail.PolicyDigest,oldDetail.EvidenceDigest,"KeepSeparate","Historical distinct learners"),ct);
+        var before=await ConflictHistoryAsync();Assert.NotNull(before);
+        await db.GetService<IMigrator>().MigrateAsync(ConflictMergeCandidateMigration.Id,ct);
+        Assert.True(await store.ReadyAsync(ct));
+        Assert.Equal(before,await ConflictHistoryAsync());
+        await db.GetService<IMigrator>().MigrateAsync(ConflictMergeCandidateMigration.Id,ct);
+        Assert.Equal(before,await ConflictHistoryAsync());
+        Assert.NotNull(await cases.GetCurrentResolutionAsync(scope,historicalCase,ct));
+        var afterUpgrade=await Detail(write);
+        Assert.Equal("Held",afterUpgrade.State);Assert.Equal(held.CaseVersion,afterUpgrade.CaseVersion);
+        Assert.Equal(new[]{"Hold","KeepSeparate","MergeCandidate"},afterUpgrade.AllowedActions);
+        var candidate=reason with {ExpectedCaseVersion=held.CaseVersion,Action="MergeCandidate",Reason="Record possible duplicate only"};
+        await Expect(read,candidate,HttpStatusCode.Forbidden);
+        await Expect(other,candidate,HttpStatusCode.NotFound);
+        await Expect(write,candidate with {SelectedEvidenceId=initial.Evidence[0].Id},HttpStatusCode.BadRequest);
+        await Expect(write,candidate with {ExpectedCaseVersion=initial.CaseVersion},HttpStatusCode.Conflict,"conflict_case_changed");
+        await Expect(write,candidate with {EvidenceDigest=new string('f',64)},HttpStatusCode.Conflict,"conflict_evidence_changed");
+        var candidates=await Task.WhenAll(write.PostAsJsonAsync(route+"/decisions",candidate,ct),write.PostAsJsonAsync(route+"/decisions",candidate,ct));
+        try{Assert.Single(candidates,r=>r.StatusCode==HttpStatusCode.OK);Assert.Single(candidates,r=>r.StatusCode==HttpStatusCode.Conflict);}
+        finally{foreach(var response in candidates)response.Dispose();}
+        var candidateHeld=await Detail(write);
+        Assert.Equal("Held",candidateHeld.State);Assert.Equal(3L,candidateHeld.CaseVersion);
+        var candidateReceipt=Assert.Single(candidateHeld.Decisions,x=>x.Action=="MergeCandidate");
+        Assert.Equal(steward,candidateReceipt.ActorId);Assert.Equal(held.EvidenceDigest,candidateReceipt.EvidenceDigest);
+        Assert.Equal(held.PolicyRevisionId,candidateReceipt.PolicyRevisionId);Assert.True(candidateReceipt.RequiresIndependentApproval);
+        Assert.Null(candidateReceipt.SelectedEvidenceId);Assert.Null(await cases.GetCurrentResolutionAsync(scope,caseId,ct));
+        Assert.Equal(3,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM audit.audit_event WHERE action='conflict.decided'"));
+        var separate=reason with {ExpectedCaseVersion=candidateHeld.CaseVersion,Action="KeepSeparate",Reason="Distinct canonical learner identities"};
         await Expect(write,separate,HttpStatusCode.OK);
         var resolved=await Detail(write);
-        Assert.Equal("Resolved",resolved.State); Assert.Equal(3L,resolved.CaseVersion); Assert.Equal(2,resolved.Decisions.Length);
+        Assert.Equal("Resolved",resolved.State); Assert.Equal(4L,resolved.CaseVersion); Assert.Equal(3,resolved.Decisions.Length);
         Assert.Empty(resolved.AllowedActions); Assert.All(resolved.Decisions,r=>Assert.True(r.RequiresIndependentApproval));
         Assert.NotNull(await cases.GetCurrentResolutionAsync(scope,caseId,ct));
 
@@ -161,12 +194,12 @@ public sealed class ConflictCaseIsolationTests
         Assert.Equal(caseId,await cases.OpenFromSealedRowsAsync(engineerScope,destination,[first,second],ct));
         var reopened=await Detail(write);
         Assert.Equal("Open",reopened.State); Assert.False(reopened.IsStale); Assert.Equal(revised.Id,reopened.PolicyRevisionId);
-        Assert.Equal(4L,reopened.CaseVersion); Assert.Equal(2,reopened.Decisions.Length);
+        Assert.Equal(5L,reopened.CaseVersion); Assert.Equal(3,reopened.Decisions.Length);
         await Expect(write,reason with {ExpectedCaseVersion=reopened.CaseVersion},HttpStatusCode.Conflict,"conflict_policy_changed");
         var changed=await SeedAsync(tenant,engineer,"LegacyLms","000002","Synthetic Person B revised","shared@example.invalid",2);
         Assert.Equal(caseId,await cases.OpenFromSealedRowsAsync(engineerScope,destination,[first,changed],ct));
         var fresh=await Detail(write);
-        Assert.NotEqual(reopened.EvidenceDigest,fresh.EvidenceDigest); Assert.Equal(5L,fresh.CaseVersion);
+        Assert.NotEqual(reopened.EvidenceDigest,fresh.EvidenceDigest); Assert.Equal(6L,fresh.CaseVersion);
         var freshDecision=new ConflictDecisionInput(fresh.CaseVersion,fresh.PolicyRevisionId,fresh.PolicyRevision,
             fresh.PolicyDigest,fresh.EvidenceDigest,"Hold","Reviewed fresh synthetic rows");
         await Expect(write,freshDecision with {EvidenceDigest=reopened.EvidenceDigest},HttpStatusCode.Conflict,"conflict_evidence_changed");
@@ -206,10 +239,11 @@ public sealed class ConflictCaseIsolationTests
             }
         }
         await Expect(write,freshDecision,HttpStatusCode.Forbidden);
+        await Expect(write,freshDecision with {Action="MergeCandidate"},HttpStatusCode.Forbidden);
         using(var revokedRead=await write.GetAsync(route,ct)) Assert.Equal(HttpStatusCode.Forbidden,revokedRead.StatusCode);
-        Assert.Equal(2,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM review.conflict_resolution"));
-        Assert.Equal(2,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM audit.audit_event WHERE action='conflict.decided'"));
-        Assert.Equal(3,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM review.conflict_generation"));
+        Assert.Equal(4,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM review.conflict_resolution"));
+        Assert.Equal(4,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM audit.audit_event WHERE action='conflict.decided'"));
+        Assert.Equal(4,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM review.conflict_generation"));
         Assert.Equal("55000",(await Assert.ThrowsAsync<PostgresException>(()=>owner.ExecuteAsync("UPDATE review.conflict_resolution SET reason='Rewritten'"))).SqlState);
         Assert.Equal("55000",(await Assert.ThrowsAsync<PostgresException>(()=>owner.ExecuteAsync("UPDATE review.conflict_evidence SET row_number=3"))).SqlState);
         Assert.Equal("55000",(await Assert.ThrowsAsync<PostgresException>(()=>owner.ExecuteAsync("DELETE FROM review.conflict_generation"))).SqlState);
@@ -255,6 +289,16 @@ public sealed class ConflictCaseIsolationTests
         Assert.Empty(forged.AllowedActions);
         var forgedCommand=new ConflictDecisionInput(1,revised.Id,revised.Revision,revised.ContentHash,forgedDigest,"KeepSeparate","Unrelated learner claim");
         Assert.Equal(409,(await Assert.ThrowsAsync<ScopeException>(()=>cases.DecideAsync(scope,forgedId,forgedCommand,ct))).StatusCode);
+        Assert.Equal(409,(await Assert.ThrowsAsync<ScopeException>(()=>cases.DecideAsync(scope,forgedId,forgedCommand with {Action="MergeCandidate"},ct))).StatusCode);
+        await using(var candidateTx=await store.OpenAsync(tenant,ct)){
+            var invalid=await Assert.ThrowsAsync<PostgresException>(()=>candidateTx.Connection.ExecuteAsync("""
+                INSERT INTO review.conflict_resolution(tenant_id,case_id,generation_id,id,actor_id,expected_case_version,case_version,action,reason)
+                VALUES(@tenant,@forgedId,@forgedGeneration,@rid,@steward,1,2,'MergeCandidate','Synthetic unrelated learner claim')
+                """,new{tenant,forgedId,forgedGeneration,rid=Guid.CreateVersion7(),steward},candidateTx.Transaction));
+            Assert.Equal(PostgresErrorCodes.CheckViolation,invalid.SqlState);Assert.Equal("conflict_merge_candidate_invalid",invalid.MessageText);
+            await candidateTx.Transaction.RollbackAsync(ct);
+        }
+        Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM review.conflict_resolution WHERE tenant_id=@tenant AND case_id=@forgedId",new{tenant,forgedId}));
         await using(var tx=await store.OpenAsync(tenant,ct))
         {
             await tx.Connection.ExecuteAsync("""
@@ -264,11 +308,35 @@ public sealed class ConflictCaseIsolationTests
             await tx.CommitAsync(ct);
         }
         Assert.Null(await cases.GetCurrentResolutionAsync(scope,forgedId,ct));
+        // Candidate-only normalization is identical across app and PostgreSQL, even for Vietnamese and whitespace.
+        var viOne=await SeedAsync(tenant,engineer,"LegacyTms","000020","\u00a0Nguyễn An\t","one@example.invalid",1);
+        var viTwo=await SeedAsync(tenant,engineer,"LegacyLms","000021","nguyễn an","two@example.invalid",1);
+        var viUpper=await SeedAsync(tenant,engineer,"LegacyLms","000022","NGUYỄN AN","three@example.invalid",1);
+        var acceptedId=Assert.IsType<Guid>(await cases.OpenFromSealedRowsAsync(engineerScope,destination,[viOne,viTwo],ct));
+        var viDetail=await cases.GetAsync(scope,acceptedId,ct);
+        Assert.Contains("MergeCandidate",viDetail.AllowedActions);
+        var viInput=new ConflictDecisionInput(viDetail.CaseVersion,viDetail.PolicyRevisionId,viDetail.PolicyRevision,viDetail.PolicyDigest,viDetail.EvidenceDigest,"MergeCandidate","Synthetic Vietnamese evidence");
+        var viHeld=await cases.DecideAsync(scope,acceptedId,viInput,ct);
+        Assert.Equal("Held",viHeld.State);
+        Assert.Null(await cases.GetCurrentResolutionAsync(scope,acceptedId,ct));
+        var conservativeId=Assert.IsType<Guid>(await cases.OpenFromSealedRowsAsync(engineerScope,destination,[viOne,viUpper],ct));
+        var conservative=await cases.GetAsync(scope,conservativeId,ct);
+        Assert.Contains("Hold",conservative.AllowedActions);
+        Assert.DoesNotContain("MergeCandidate",conservative.AllowedActions);
+        var rejected=viInput with {ExpectedCaseVersion=conservative.CaseVersion,EvidenceDigest=conservative.EvidenceDigest};
+        Assert.Equal(400,(await Assert.ThrowsAsync<ScopeException>(()=>cases.DecideAsync(scope,conservativeId,rejected,ct))).StatusCode);
         target.CurrentNamespace=Guid.NewGuid();
         var wrongNamespace=await cases.GetAsync(scope,caseId,ct);
         Assert.True(wrongNamespace.IsStale); Assert.Empty(wrongNamespace.AllowedActions);
         Assert.Equal(409,(await Assert.ThrowsAsync<ScopeException>(()=>cases.DecideAsync(scope,caseId,freshDecision,ct))).StatusCode);
         target.CurrentNamespace=ns;
+        Task<string?> ConflictHistoryAsync()=>owner.ExecuteScalarAsync<string>(new CommandDefinition("""
+            SELECT jsonb_build_object('cases',(SELECT jsonb_agg(to_jsonb(c) ORDER BY c.id) FROM review.conflict_case c WHERE tenant_id=@tenant),
+                 'generations',(SELECT jsonb_agg(to_jsonb(g) ORDER BY g.case_id,g.id) FROM review.conflict_generation g WHERE tenant_id=@tenant),
+                 'evidence',(SELECT jsonb_agg(to_jsonb(e) ORDER BY e.case_id,e.generation_id,e.id) FROM review.conflict_evidence e WHERE tenant_id=@tenant),
+                 'receipts',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.case_id,r.id) FROM review.conflict_resolution r WHERE tenant_id=@tenant),
+                 'audit',(SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM audit.audit_event a WHERE tenant_id=@tenant AND action LIKE 'conflict.%'))::text
+            """,new{tenant},cancellationToken:ct));
         async Task<ConflictCaseDetail> Detail(HttpClient client)=>
             (await client.GetFromJsonAsync<ConflictCaseDetail>(route,ct))!;
         async Task Expect(HttpClient client,ConflictDecisionInput command,HttpStatusCode status,string? code=null)

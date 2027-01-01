@@ -221,7 +221,7 @@ public sealed class HistoricalBundleMigrationTests
         var historicalApproval=await ApprovalSnapshotAsync();
         Assert.NotNull(historicalApproval);
         await db.GetService<IMigrator>().MigrateAsync(BundleRequestIdentityMigration.Id,ct);
-        Assert.True(await fixture.Store.ReadyAsync(ct));
+        Assert.False(await fixture.Store.ReadyAsync(ct));
         Assert.Equal(historicalApproval,await ApprovalSnapshotAsync());
         Assert.Null(await owner.ExecuteScalarAsync<string?>(new CommandDefinition("SELECT renewal_request_digest FROM review.bundle_approval_scope WHERE tenant_id=@tenant AND approval_id=@initial",new{tenant,initial},cancellationToken:ct)));
         Assert.Equal(2,await owner.ExecuteScalarAsync<int>(new CommandDefinition("SELECT count(*)::int FROM review.bundle_approval_scope WHERE tenant_id=@tenant AND plan_id=@planId AND renewal_request_digest IS NULL",new{tenant,planId},cancellationToken:ct)));
@@ -241,6 +241,9 @@ public sealed class HistoricalBundleMigrationTests
             Assert.Equal("successor_fingerprint_conflict",(await replay.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString());
         }
         await db.GetService<IMigrator>().MigrateAsync(BundleRequestIdentityMigration.Id,ct);
+        await db.GetService<IMigrator>().MigrateAsync(ConflictMergeCandidateMigration.Id,ct);
+        Assert.True(await fixture.Store.ReadyAsync(ct));
+        await db.GetService<IMigrator>().MigrateAsync(ConflictMergeCandidateMigration.Id,ct);
         Assert.Equal(historicalApproval,await ApprovalSnapshotAsync());
         Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.target_effect WHERE tenant_id=@tenant",new{tenant}));
         Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.write_attempt WHERE tenant_id=@tenant",new{tenant}));

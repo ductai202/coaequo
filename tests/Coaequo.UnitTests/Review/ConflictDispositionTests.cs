@@ -30,6 +30,19 @@ public sealed class ConflictDispositionTests
         Assert.True(result.CanKeepSeparate);
         Assert.Null(ConflictRules.Classify([one,two with {NaturalIdentity=one.NaturalIdentity}]));
     }
+    [Theory]
+    [InlineData(" \tSHARED@example.invalid\u00a0","shared@example.invalid","usr_mail",true)]
+    [InlineData("Nguyễn An","nguyễn an","legal_name",true)]
+    [InlineData("Nguyễn An","NGUYỄN AN","legal_name",false)]
+    public void Candidate_uses_conservative_stable_shared_signal(string a,string b,string field,bool expected)
+    {
+        var one=Row("learner","LegacyTms","000001","a",(field,a));
+        var two=Row("learner","LegacyLms","000002","b",(field,b)) with {SourceConnectionId=Guid.NewGuid()};
+        var result=Assert.IsType<ConflictClassification>(ConflictRules.Classify([one,two]));
+        Assert.Equal("similarity_requires_review",result.Reason);
+        Assert.True(result.CanKeepSeparate);
+        Assert.Equal(expected,result.CandidateSharedSignal);
+    }
     [Fact]
     public void Exact_duplicates_are_not_conflict_but_divergent_same_key_is_held()
     {
