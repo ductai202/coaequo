@@ -90,7 +90,7 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
             });
         });
         using var engine=Client("creator");using var asking=Client("requester");using var approving=Client("reviewer");
-        using var managing=Client("admin");using var operating=Client("operator");using var foreign=Client("foreign");using var platform=Client("platform");
+        using var reviewing=Client("steward");using var managing=Client("admin");using var operating=Client("operator");using var foreign=Client("foreign");using var platform=Client("platform");
         using var noCsrf=Client("requester",false);
         var worker=new ImportJobHandler(fixture.Store,fixture.Objects,fixture.Limits);
         var snapshot=await ImportAsync();
@@ -406,11 +406,41 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
         var riskEvidenceSnap=await ImportRiskLearnersAsync(sourceEvidence:true);
         var riskLearnerMap=await PublishUnderPolicyAsync(riskLearnerSnap.Id,policy4,["employeeNumber","legalName","status"]);
         var riskLearnerPlan=await ValidatedUnderPolicyAsync(riskLearnerSnap.Id,policy4,riskLearnerMap,expectedEligible:1,evidenceSnapshot:riskEvidenceSnap.Id);
-        Assert.Equal(4,riskLearnerPlan.GetProperty("total").GetInt32());
-        Assert.Equal(3,riskLearnerPlan.GetProperty("held").GetInt32());
+        Assert.Equal(5,riskLearnerPlan.GetProperty("total").GetInt32());
+        Assert.Equal(4,riskLearnerPlan.GetProperty("held").GetInt32());
+        // A candidate receipt changes the exact case pin but does not supply a resolution.
+        var oldRiskId=riskLearnerPlan.GetProperty("id").GetGuid();
+        var oldRiskItems=await engine.GetFromJsonAsync<JsonElement>($"/api/v1/bundle-plans/{oldRiskId}/items",ct);
+        var similarity=Assert.Single(oldRiskItems.GetProperty("items").EnumerateArray(),x=>x.GetProperty("reasonCode").GetString()=="similarity_requires_review");
+        var similarityId=similarity.GetProperty("caseId").GetGuid();
+        var similarityDetail=await reviewing.GetFromJsonAsync<JsonElement>($"/api/v1/cases/{similarityId}",ct);
+        Assert.Contains(similarityDetail.GetProperty("allowedActions").EnumerateArray(),x=>x.GetString()=="MergeCandidate");
+        using(var candidate=await reviewing.PostAsJsonAsync($"/api/v1/cases/{similarityId}/decisions",new
+        {
+            expectedCaseVersion=similarityDetail.GetProperty("caseVersion").GetInt64(),
+            policyRevisionId=policy4.RevisionId,policyRevision=policy4.Revision,policyDigest=policy4.Digest,
+            evidenceDigest=similarityDetail.GetProperty("evidenceDigest").GetString(),action="MergeCandidate",reason="Synthetic possible duplicate evidence"
+        },ct))
+        {
+            Assert.Equal(HttpStatusCode.OK,candidate.StatusCode);
+            var receipt=await candidate.Content.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.Equal("Held",receipt.GetProperty("state").GetString());
+            Assert.Equal(similarity.GetProperty("caseVersion").GetInt64()+1,receipt.GetProperty("caseVersion").GetInt64());
+        }
+        using(var staleCandidate=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{oldRiskId}/approval-requests",new
+        {expectedPlanVersion=riskLearnerPlan.GetProperty("version").GetInt64(),contentHash=riskLearnerPlan.GetProperty("contentHash").GetString(),reason="Old case version"},ct))
+            Assert.Equal(HttpStatusCode.Conflict,staleCandidate.StatusCode);
+        riskLearnerPlan=await ValidatedUnderPolicyAsync(riskLearnerSnap.Id,policy4,riskLearnerMap,expectedEligible:1,evidenceSnapshot:riskEvidenceSnap.Id);
+        Assert.Equal(5,riskLearnerPlan.GetProperty("total").GetInt32());
+        Assert.Equal(4,riskLearnerPlan.GetProperty("held").GetInt32());
         var riskLearnerApproval=await RequestedAsync(riskLearnerPlan);
         var riskScope=riskLearnerApproval.GetProperty("scopeItems").EnumerateArray().ToArray();
-        Assert.Equal(4,riskScope.Length);
+        Assert.Equal(5,riskScope.Length);
+        var candidateExclusion=Assert.Single(riskScope,x=>x.GetProperty("reasonCode").GetString()=="similarity_requires_review");
+        Assert.Equal("Held",candidateExclusion.GetProperty("state").GetString());
+        Assert.Equal("none",candidateExclusion.GetProperty("operation").GetString());
+        Assert.Equal(similarityId,candidateExclusion.GetProperty("caseId").GetGuid());
+        Assert.Equal(similarity.GetProperty("caseVersion").GetInt64()+1,candidateExclusion.GetProperty("caseVersion").GetInt64());
         Assert.Single(riskScope,x=>x.GetProperty("state").GetString()=="Pending"&&x.GetProperty("operation").GetString()=="create");
         var deactivation=Assert.Single(riskScope,x=>x.GetProperty("state").GetString()=="Held"&&x.GetProperty("reasonCode").GetString()=="deactivation_held");
         Assert.Equal("none",deactivation.GetProperty("operation").GetString());
@@ -421,7 +451,8 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
         var identityConflict=Assert.Single(riskScope,x=>x.GetProperty("state").GetString()=="Held"&&x.GetProperty("reasonCode").GetString()=="learner_name_conflict");
         Assert.Equal("none",identityConflict.GetProperty("operation").GetString());
         var conflictCaseId=identityConflict.GetProperty("caseId").GetGuid();
-        var caseDetail=await engine.GetFromJsonAsync<JsonElement>($"/api/v1/cases/{conflictCaseId}",ct);
+        var caseDetail=await reviewing.GetFromJsonAsync<JsonElement>($"/api/v1/cases/{conflictCaseId}",ct);
+        Assert.DoesNotContain(caseDetail.GetProperty("allowedActions").EnumerateArray(),x=>x.GetString()=="MergeCandidate");
         Assert.Equal("High",caseDetail.GetProperty("risk").GetString());
         Assert.Equal(identityConflict.GetProperty("caseVersion").GetInt64(),caseDetail.GetProperty("caseVersion").GetInt64());
         Assert.Equal(policy4.Digest,caseDetail.GetProperty("policyDigest").GetString());
@@ -435,7 +466,7 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
         using(var approvedRisk=await approving.PostAsJsonAsync($"/api/v1/bundle-approvals/{riskLearnerApprovalId}/decision",Decide(riskLearnerApproval,"approve"),ct))
             Assert.Equal(HttpStatusCode.OK,approvedRisk.StatusCode);
         Assert.Equal(1,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM review.bundle_approval_item WHERE tenant_id=@tenant AND approval_id=@id AND selected",new{tenant,id=riskLearnerApprovalId}));
-        Assert.Equal(3,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM review.bundle_approval_item WHERE tenant_id=@tenant AND approval_id=@id AND NOT selected AND state='Held'",new{tenant,id=riskLearnerApprovalId}));
+        Assert.Equal(4,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM review.bundle_approval_item WHERE tenant_id=@tenant AND approval_id=@id AND NOT selected AND state='Held'",new{tenant,id=riskLearnerApprovalId}));
         // Queue read round-trips must stay bounded as page membership grows, without changing scope/action hints.
         var fullPage=await MeasureQueueAsync(null);
         Assert.True(fullPage.Items.Length>=8,"Fixture must contain several real approval records, not just one.");
@@ -552,8 +583,8 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
             using var form=new MultipartFormDataContent();
             form.Add(new StringContent(sourceEvidence?"Synthetic learner evidence":"Synthetic high-risk learners"),"datasetName");form.Add(new StringContent(source.ToString()),"sourceConnectionId");
             form.Add(new StringContent("utf-8"),"encoding");form.Add(new StringContent(","),"delimiter");form.Add(new StringContent("true"),"hasHeader");
-            var csv=sourceEvidence?"lms_id,emp_no,legal_name,st_cd,source_version\nX4,009904,Synthetic Different,1,4\n":
-                "tms_id,emp_no,legal_name,st_cd,source_version\nR1,009901,Synthetic Active,1,4\nR2,009902,Synthetic Inactive,2,4\nR3,009903,Synthetic Unknown,9,4\nR4,009904,Synthetic Conflict,1,4\n";
+            var csv=sourceEvidence?"lms_id,emp_no,legal_name,st_cd,source_version,usr_mail\nX4,009904,Synthetic Different,1,4,\nX5,009906,Synthetic Similar Evidence,1,4,shared@example.invalid\n":
+                "tms_id,emp_no,legal_name,st_cd,source_version,usr_mail\nR1,009901,Synthetic Active,1,4,\nR2,009902,Synthetic Inactive,2,4,\nR3,009903,Synthetic Unknown,9,4,\nR4,009904,Synthetic Conflict,1,4,\nR5,009905,Synthetic Similar Input,1,4,shared@example.invalid\n";
             form.Add(new StringContent(csv,Encoding.UTF8,"text/csv"),"file","risk-learners.csv");
             using var response=await engine.PostAsync("/api/v1/datasets/imports",form,ct);
             Assert.Equal(HttpStatusCode.Accepted,response.StatusCode);
@@ -845,6 +876,7 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
                 "creator"=>(actors.Creator,actors.Tenant,new[]{"Engineer","Approver"}),
                 "requester"=>(actors.Requester,actors.Tenant,new[]{"Engineer","Approver"}),
                 "reviewer"=>(actors.Reviewer,actors.Tenant,new[]{"Approver"}),
+                "steward"=>(actors.Steward,actors.Tenant,new[]{"Steward"}),
                 "admin"=>(actors.Admin,actors.Tenant,new[]{"TenantAdmin"}),
                 "operator"=>(actors.Operator,actors.Tenant,new[]{"Operator"}),
                 "foreign"=>(actors.Foreign,actors.ForeignTenant,new[]{"Engineer"}),
