@@ -492,7 +492,14 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
     public async Task Live_browser_full_T05_approval_and_ADR0051_renewal_e2e()
     {
         var webRoot=Environment.GetEnvironmentVariable("COAEQUO_T05_WEBROOT");
-        if(string.IsNullOrWhiteSpace(webRoot) || !Directory.Exists(webRoot)) return;
+        if (string.IsNullOrWhiteSpace(webRoot))
+        {
+            Assert.False(string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase),
+                "CI must supply COAEQUO_T05_WEBROOT for the full live-browser T05 gate.");
+            Assert.Skip("Set COAEQUO_T05_WEBROOT to a built Angular browser directory to run live T05 E2E.");
+            return;
+        }
+        Assert.True(File.Exists(Path.Combine(webRoot, "index.html")), "COAEQUO_T05_WEBROOT must contain the built Angular index.html.");
         var ct=TestContext.Current.CancellationToken;
         var tenant=fixture.TenantA; var creator=fixture.ActorA; var requester=Guid.NewGuid();
         var reviewer=Guid.NewGuid(); var steward=Guid.NewGuid(); var admin=Guid.NewGuid(); var oper=Guid.NewGuid();
@@ -639,10 +646,11 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
         var repoRoot=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","..","..","..",".."));
         var browserDir=Path.Combine(repoRoot,"tests","browser");
         var psi=new System.Diagnostics.ProcessStartInfo("node",
-            "node_modules/@playwright/test/cli.js test bundle-approval.stack.spec.ts --config=../../artifacts/typed-ui-run/playwright.config.ts --project=chromium-stack --workers=1 --timeout=45000")
+            "node_modules/@playwright/test/cli.js test bundle-approval.stack.spec.ts --config=playwright.config.ts --project=chromium-stack --workers=1 --timeout=45000")
         {
             WorkingDirectory=browserDir,RedirectStandardOutput=true,RedirectStandardError=true,UseShellExecute=false
         };
+        psi.Environment["COAEQUO_T05_LIVE_ONLY"]="1";
         psi.Environment["COAEQUO_STACK_URL"]=stackUrl;
         psi.Environment["COAEQUO_T05_PLAN_ID"]=plan1Id.ToString("D");
         psi.Environment["COAEQUO_T05_EXPIRED_APPROVAL_ID"]=expiredId.ToString("D");
@@ -650,9 +658,11 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
         psi.Environment["COAEQUO_T05_SUCCESSOR_MAP_ID"]=mapNextId.ToString("D");
         psi.Environment["COAEQUO_T05_SUCCESSOR_SNAP_ID"]=snap.Id.ToString("D");
         using var proc=System.Diagnostics.Process.Start(psi)!;
-        var stdout=await proc.StandardOutput.ReadToEndAsync(ct);
-        var stderr=await proc.StandardError.ReadToEndAsync(ct);
+        var stdoutTask=proc.StandardOutput.ReadToEndAsync(ct);
+        var stderrTask=proc.StandardError.ReadToEndAsync(ct);
         await proc.WaitForExitAsync(ct);
+        var stdout=await stdoutTask;
+        var stderr=await stderrTask;
         Assert.True(proc.ExitCode==0,$"Playwright live E2E failed (exit {proc.ExitCode}):\n{stdout}\n{stderr}");
 
         // Verify zero V2 target effects/attempts/links/receipts after full live-browser E2E!

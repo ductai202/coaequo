@@ -30,11 +30,6 @@ jobs:
           cache-dependency-path: |
             web/package-lock.json
             tests/browser/package-lock.json
-      - name: Locked .NET restore and native tests
-        run: |
-          dotnet restore Coaequo.slnx --locked-mode
-          dotnet build Coaequo.slnx --no-restore -c Release
-          dotnet test --solution Coaequo.slnx --no-build -c Release
       - name: Angular compile and tests
         working-directory: web
         run: |
@@ -49,6 +44,14 @@ jobs:
           npm audit --audit-level=high
           npx playwright install --with-deps chromium
           npx playwright test --project=chromium
+      - name: Locked .NET restore and native tests (including live T05)
+        env:
+          COAEQUO_T05_WEBROOT: ${{ github.workspace }}/web/dist/coaequo/browser
+        run: |
+          test -f "$COAEQUO_T05_WEBROOT/index.html"
+          dotnet restore Coaequo.slnx --locked-mode
+          dotnet build Coaequo.slnx --no-restore -c Release
+          dotnet test --solution Coaequo.slnx --no-build -c Release
       - name: License and privacy gate
         shell: pwsh
         run: ./deploy/scripts/check-supply-chain.ps1 -RequireTracked

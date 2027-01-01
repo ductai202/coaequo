@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 // Real live-API browser E2E for S02-T05 (zero route mocks, zero stubbed responses).
-// Requires COAEQUO_STACK_URL, COAEQUO_T05_PLAN_ID, and COAEQUO_T05_EXPIRED_APPROVAL_ID.
+// Run only through the dedicated live T05 harness with all five fixture IDs.
 test.use({ actionTimeout: 25_000, navigationTimeout: 25_000, trace: 'off', screenshot: 'off', video: 'off' });
 
 test('full T05 live-browser independent approval, ADR0051 renewal, and policy-change successor without dispatch', async ({ browser, baseURL }) => {
@@ -10,7 +10,9 @@ test('full T05 live-browser independent approval, ADR0051 renewal, and policy-ch
   const successorPredPlanId = process.env['COAEQUO_T05_SUCCESSOR_PRED_ID'];
   const successorNewMapId = process.env['COAEQUO_T05_SUCCESSOR_MAP_ID'];
   const successorSnapshotId = process.env['COAEQUO_T05_SUCCESSOR_SNAP_ID'];
-  test.skip(!planId || !expiredApprovalId, 'Set COAEQUO_T05_PLAN_ID and COAEQUO_T05_EXPIRED_APPROVAL_ID from the live T05 harness.');
+  if (!planId || !expiredApprovalId || !successorPredPlanId || !successorNewMapId || !successorSnapshotId) {
+    throw new Error('T05 live E2E requires all five synthetic fixture IDs from its harness.');
+  }
 
   const requesterContext = await browser.newContext({
     baseURL,
@@ -86,7 +88,7 @@ test('full T05 live-browser independent approval, ADR0051 renewal, and policy-ch
     await expect(approver.getByRole('heading', { name: 'Approval receipt' })).toBeVisible();
 
     // 5. T05-B: Policy-change successor created, validated, requested, and independently approved in real UI.
-    if (successorPredPlanId && successorNewMapId && successorSnapshotId) {
+    {
       await requester.goto(`/bundle-plans/${successorPredPlanId}`);
       await expect(requester.getByRole('heading', { name: 'Policy-change successor' })).toBeVisible();
       await requester.getByRole('checkbox').first().check();

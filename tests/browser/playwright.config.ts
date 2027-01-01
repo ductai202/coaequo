@@ -8,6 +8,8 @@ if (stack) {
   if (!['localhost', '127.0.0.1', '[::1]'].includes(host.hostname) || !['http:', 'https:'].includes(host.protocol))
     throw new Error('Coaequo browser tests only use a local synthetic stack.');
 }
+const t05Only = process.env['COAEQUO_T05_LIVE_ONLY'] === '1';
+if (t05Only && !stack) throw new Error('T05 live test requires the local synthetic stack URL.');
 const uiUrl = 'http://localhost:4200';
 const liveUiProxy = !!stack && process.env['COAEQUO_STACK_LATEST_UI'] === '1';
 export default defineConfig({
@@ -19,7 +21,7 @@ export default defineConfig({
   reporter: 'list',
   use: { trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   projects: stack
-    ? [{ name: 'chromium-stack', testMatch: '**/*.stack.spec.ts', use: { ...devices['Desktop Chrome'], baseURL: stack } }]
+    ? [{ name: 'chromium-stack', testMatch: t05Only ? '**/bundle-approval.stack.spec.ts' : '**/*.stack.spec.ts', testIgnore: t05Only ? [] : '**/bundle-approval.stack.spec.ts', use: { ...devices['Desktop Chrome'], baseURL: stack } }]
     : [{ name: 'chromium', testIgnore: '**/*.stack.spec.ts', use: { ...devices['Desktop Chrome'], baseURL: uiUrl } }],
   webServer: stack && !liveUiProxy ? undefined : {
     cwd: resolve('../..', 'web'),
