@@ -267,6 +267,16 @@ public sealed class BundlePlanService(Store store,ISnapshotReader snapshots,IBun
             throw new ScopeException("successor_request_invalid",400);
 
         var tenant=scope.TenantId!.Value;
+        var requestDigest=BundleRequestIdentity.Successor(tenant,scope.ActorId,predecessorId,input,reason);
+        await using(var replayTx=await MutationScopeAsync(scope,ct))
+        {
+            var replay=await TryReplaySuccessorAsync(replayTx,scope,predecessorId,input,reason,requestDigest,ct);
+            if(replay is not null)
+            {
+                await replayTx.CommitAsync(ct);
+                return (replay,false);
+            }
+        }
         string alias;
         await using(var preview=await ReadScopeAsync(scope,ct))
         {
@@ -276,25 +286,12 @@ public sealed class BundlePlanService(Store store,ISnapshotReader snapshots,IBun
         var cap=await target.GetCapabilityAsync(tenant,alias,ct);
         await using var tx=await MutationScopeAsync(scope,ct);
 
-        var existing=await tx.Connection.QuerySingleOrDefaultAsync<ExistingTransfer>(BundleRepository.Sql(tx,"""
-            SELECT id AS Id,successor_plan_id AS SuccessorPlanId,new_policy_revision_id AS NewPolicyRevisionId,
-              new_policy_revision AS NewPolicyRevision,new_policy_digest AS NewPolicyDigest,reason AS Reason
-            FROM execution.bundle_plan_transfer
-            WHERE tenant_id=@tenant AND predecessor_plan_id=@predecessorId AND request_fingerprint=@fp
-            """,new{tenant,predecessorId,fp=input.RequestFingerprint},ct));
-        if(existing is not null)
+        // Recheck while holding the normal transaction admission lock after the target lookup.
+        var concurrentReplay=await TryReplaySuccessorAsync(tx,scope,predecessorId,input,reason,requestDigest,ct);
+        if(concurrentReplay is not null)
         {
-            var storedItems=(await tx.Connection.QueryAsync<Guid>(BundleRepository.Sql(tx,"""
-                SELECT predecessor_item_id FROM execution.bundle_item_transfer
-                WHERE tenant_id=@tenant AND transfer_id=@transferId
-                """,new{tenant,transferId=existing.Id},ct))).ToHashSet();
-            if(existing.NewPolicyRevisionId!=input.PolicyRevisionId || existing.NewPolicyRevision!=input.PolicyRevision ||
-               existing.NewPolicyDigest!=input.PolicyDigest || existing.Reason!=reason ||
-               !storedItems.SetEquals(input.SelectedItemIds))
-                throw new ScopeException("successor_fingerprint_conflict",409);
-            var replay=await DetailAsync(tx,await BundleRepository.GetAsync(tx,existing.SuccessorPlanId,false,ct),scope,ct);
             await tx.CommitAsync(ct);
-            return (replay,false);
+            return (concurrentReplay,false);
         }
 
         var policy=await PolicyAsync(tx,new(input.PolicyRevisionId,input.PolicyRevision,input.PolicyDigest),ct);
@@ -358,12 +355,12 @@ public sealed class BundlePlanService(Store store,ISnapshotReader snapshots,IBun
             await tx.Connection.ExecuteAsync(BundleRepository.Sql(tx,"""
                 INSERT INTO execution.bundle_plan_transfer(tenant_id,id,predecessor_plan_id,successor_plan_id,plan_shape,
                   request_fingerprint,reason,requested_by,old_policy_revision_id,old_policy_revision,old_policy_digest,
-                  new_policy_revision_id,new_policy_revision,new_policy_digest,selected_count)
+                  new_policy_revision_id,new_policy_revision,new_policy_digest,selected_count,request_payload_digest)
                 VALUES(@tenant,@transferId,@predecessorId,@successorId,2,@fp,@reason,@actor,
-                  @oldPolicyId,@oldPolicyRev,@oldPolicyDigest,@newPolicyId,@newPolicyRev,@newPolicyDigest,@selectedCount)
+                  @oldPolicyId,@oldPolicyRev,@oldPolicyDigest,@newPolicyId,@newPolicyRev,@newPolicyDigest,@selectedCount,@requestDigest)
                 """,new{tenant,transferId,predecessorId,successorId,fp=input.RequestFingerprint,reason,actor=scope.ActorId,
                     oldPolicyId=predecessor.PolicyRevisionId,oldPolicyRev=predecessor.PolicyRevision,oldPolicyDigest=predecessor.PolicyDigest,
-                    newPolicyId=policy.Id,newPolicyRev=policy.Revision,newPolicyDigest=policy.ContentHash,selectedCount=(long)lockedItems.Length},ct));
+                    newPolicyId=policy.Id,newPolicyRev=policy.Revision,newPolicyDigest=policy.ContentHash,selectedCount=(long)lockedItems.Length,requestDigest},ct));
             foreach(var item in lockedItems)
             {
                 await tx.Connection.ExecuteAsync(BundleRepository.Sql(tx,"""
@@ -389,7 +386,34 @@ public sealed class BundlePlanService(Store store,ISnapshotReader snapshots,IBun
         return (detail,true);
     }
 
-    private sealed record ExistingTransfer(Guid Id,Guid SuccessorPlanId,Guid NewPolicyRevisionId,long NewPolicyRevision,string NewPolicyDigest,string Reason);
+    private static async Task<BundlePlanDetail?> TryReplaySuccessorAsync(ScopedTransaction tx,CurrentScope scope,Guid predecessorId,
+        BundleSuccessorRequest input,string reason,string requestDigest,CancellationToken ct)
+    {
+        var tenant=tx.TenantId;
+        var existing=await tx.Connection.QuerySingleOrDefaultAsync<ExistingTransfer>(BundleRepository.Sql(tx,"""
+            SELECT id AS Id,successor_plan_id AS SuccessorPlanId,new_policy_revision_id AS NewPolicyRevisionId,
+              new_policy_revision AS NewPolicyRevision,new_policy_digest AS NewPolicyDigest,reason AS Reason,request_payload_digest AS RequestDigest
+            FROM execution.bundle_plan_transfer
+            WHERE tenant_id=@tenant AND predecessor_plan_id=@predecessorId AND request_fingerprint=@fp
+            """,new{tenant,predecessorId,fp=input.RequestFingerprint},ct));
+        if(existing is not null)
+        {
+            var storedItems=(await tx.Connection.QueryAsync<Guid>(BundleRepository.Sql(tx,"""
+                SELECT predecessor_item_id FROM execution.bundle_item_transfer
+                WHERE tenant_id=@tenant AND transfer_id=@transferId
+                """,new{tenant,transferId=existing.Id},ct))).ToHashSet();
+            if(existing.RequestDigest!=requestDigest || existing.NewPolicyRevisionId!=input.PolicyRevisionId || existing.NewPolicyRevision!=input.PolicyRevision ||
+               existing.NewPolicyDigest!=input.PolicyDigest || existing.Reason!=reason ||
+               !storedItems.SetEquals(input.SelectedItemIds))
+                throw new ScopeException("successor_fingerprint_conflict",409);
+            var replay=await DetailAsync(tx,await BundleRepository.GetAsync(tx,existing.SuccessorPlanId,false,ct),scope,ct);
+            return replay;
+        }
+
+        return null;
+    }
+
+    private sealed record ExistingTransfer(Guid Id,Guid SuccessorPlanId,Guid NewPolicyRevisionId,long NewPolicyRevision,string NewPolicyDigest,string Reason,string? RequestDigest);
     private sealed record TransferCandidate(Guid Id,string State,Guid? EffectId,long Sequence,Guid MemberId,Guid SnapshotId,long SourceRow,string Entity);
 
     public async Task<IReadOnlyList<BundleItemView>> ItemsAsync(CurrentScope scope,Guid id,string? kind,string? state,Guid? cursor,CancellationToken ct)

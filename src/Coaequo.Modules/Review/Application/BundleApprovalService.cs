@@ -151,6 +151,17 @@ public sealed class BundleApprovalService(Store store, IBundleValidationReader v
         if (input is null || input.ExpectedPlanVersion <= 0 || input.ExpectedApprovalVersion <= 0 || !ValidDigest(input.ContentHash))
             throw new ScopeException("bundle_approval_request_invalid", 400);
         var reason = CheckReason(input.Reason);
+        var requestDigest = BundleRequestIdentity.Renewal(scope.TenantId!.Value, scope.ActorId, priorApprovalId, input, reason);
+
+        await using (var replayTx = await MutationScopeAsync(scope, "Engineer", ct))
+        {
+            var replay = await TryReplayRenewalAsync(replayTx, priorApprovalId, scope, requestDigest, ct);
+            if (replay is not null)
+            {
+                await replayTx.CommitAsync(ct);
+                return replay;
+            }
+        }
 
         BundleApprovalRecord preview;
         await using (var read = await ReadScopeAsync(scope, ct))
@@ -159,6 +170,12 @@ public sealed class BundleApprovalService(Store store, IBundleValidationReader v
         var pin = await verifier.VerifyForApprovalAsync(scope, preview.PlanId, ct);
         await using var tx = await MutationScopeAsync(scope, "Engineer", ct);
         var plan = await BundleRepository.GetAsync(tx, preview.PlanId, lockRow: true, ct);
+        var concurrentReplay = await TryReplayRenewalAsync(tx, priorApprovalId, scope, requestDigest, ct);
+        if (concurrentReplay is not null)
+        {
+            await tx.CommitAsync(ct);
+            return concurrentReplay;
+        }
         var prior = await BundleApprovalRepository.FindAsync(tx, priorApprovalId, lockRow: true, ct);
         var now = await BundleApprovalRepository.NowAsync(tx, ct);
 
@@ -194,7 +211,7 @@ public sealed class BundleApprovalService(Store store, IBundleValidationReader v
                 tenant = tx.TenantId, renewalId, planId = plan.Id, actor = scope.ActorId, reason,
                 contentHash = plan.ContentHash, priorApprovalId, eligible = currentScope.Counts.Eligible
             }, ct));
-            await BundleApprovalRepository.InsertScopeAsync(tx, renewalId, plan.Version, currentScope, ct);
+            await BundleApprovalRepository.InsertScopeAsync(tx, renewalId, plan.Version, currentScope, ct, requestDigest);
             var changed = await tx.Connection.ExecuteAsync(Sql(tx, """
                 UPDATE execution.migration_plan SET state='AwaitingApproval',version=version+1,approval_id=@renewalId,updated_at=clock_timestamp()
                 WHERE tenant_id=@tenant AND id=@planId AND plan_shape=2 AND state IN ('AwaitingApproval','Approved')
@@ -249,6 +266,23 @@ public sealed class BundleApprovalService(Store store, IBundleValidationReader v
             list.Add(ToSummary(row, plan, scopeRec, scope, now, fresh, hasExecOrTransfer, canApprover, canEngineer));
         }
         return list;
+    }
+
+    private sealed record RenewalReceipt(Guid Id, string? RequestDigest);
+
+    private static async Task<BundleApprovalView?> TryReplayRenewalAsync(ScopedTransaction tx, Guid priorApprovalId,
+        CurrentScope scope, string requestDigest, CancellationToken ct)
+    {
+        var receipt = await tx.Connection.QuerySingleOrDefaultAsync<RenewalReceipt>(Sql(tx, """
+            SELECT a.id AS Id,s.renewal_request_digest AS RequestDigest
+            FROM review.approval a
+            LEFT JOIN review.bundle_approval_scope s ON s.tenant_id=a.tenant_id AND s.approval_id=a.id
+            WHERE a.tenant_id=@tenant AND a.approval_shape=2 AND a.supersedes_approval_id=@priorApprovalId
+            """, new { tenant = tx.TenantId, priorApprovalId }, ct));
+        if (receipt is null) return null;
+        if (receipt.RequestDigest != requestDigest)
+            throw new ScopeException("approval_renewal_not_allowed", 409);
+        return await LoadViewAsync(tx, receipt.Id, scope, freshOverride: null, ct);
     }
 
     private static async Task<BundleApprovalView> LoadViewAsync(ScopedTransaction tx, Guid approvalId, CurrentScope scope,

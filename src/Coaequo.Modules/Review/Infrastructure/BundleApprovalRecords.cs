@@ -111,7 +111,7 @@ internal static class BundleApprovalRepository
             """, new { tenant = tx.TenantId, planId }, ct));
 
     internal static async Task InsertScopeAsync(ScopedTransaction tx, Guid approvalId, long requestPlanVersion,
-        BundleApprovalScope scope, CancellationToken ct)
+        BundleApprovalScope scope, CancellationToken ct, string? renewalRequestDigest = null)
     {
         var pin = scope.Pin;
         var c = scope.Counts;
@@ -119,17 +119,17 @@ internal static class BundleApprovalRepository
             INSERT INTO review.bundle_approval_scope(tenant_id,plan_id,approval_id,approval_shape,request_plan_version,
               target_connection_id,namespace_id,manifest_hash,content_hash,plan_digest_contract,
               policy_revision_id,policy_revision,policy_digest,scope_contract,scope_digest,record_threshold,
-              total,eligible,held,blocked,unchanged,duplicate,rejected)
+              total,eligible,held,blocked,unchanged,duplicate,rejected,renewal_request_digest)
             VALUES(@tenant,@PlanId,@approvalId,2,@requestPlanVersion,@TargetConnectionId,@NamespaceId,@ManifestHash,@ContentHash,
               @DigestContract,@PolicyRevisionId,@PolicyRevision,@PolicyDigest,@ScopeContract,@ScopeDigest,@RecordThreshold,
-              @Total,@Eligible,@Held,@Blocked,@Unchanged,@Duplicate,@Rejected)
+              @Total,@Eligible,@Held,@Blocked,@Unchanged,@Duplicate,@Rejected,@renewalRequestDigest)
             """, new
         {
             tenant = tx.TenantId, pin.PlanId, approvalId, requestPlanVersion, pin.TargetConnectionId, pin.NamespaceId,
             pin.ManifestHash, pin.ContentHash, pin.DigestContract,
             PolicyRevisionId = pin.Policy.RevisionId, PolicyRevision = pin.Policy.Revision, PolicyDigest = pin.Policy.Digest,
             ScopeContract = BundleApprovalScope.Contract, scope.ScopeDigest, scope.RecordThreshold,
-            c.Total, c.Eligible, c.Held, c.Blocked, c.Unchanged, c.Duplicate, c.Rejected
+            c.Total, c.Eligible, c.Held, c.Blocked, c.Unchanged, c.Duplicate, c.Rejected, renewalRequestDigest
         }, ct));
 
         foreach (var item in scope.SelectedItems.Concat(scope.ExcludedItems))

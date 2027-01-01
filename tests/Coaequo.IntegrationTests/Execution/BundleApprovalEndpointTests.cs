@@ -67,6 +67,8 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
         config["Coaequo:Targets:BaseAddress"]="http://localhost/";
         var prefix=$"Coaequo:Targets:Tenants:{tenant:D}:{alias}:";
         config[prefix+"Route"]=alias;config[prefix+"AccessToken"]=token;config[prefix+"CanonicalNamespaceId"]=ns.ToString();
+        var targetUnavailable=false;
+        var offlineTargetCalls=0;
         using var root=new WebApplicationFactory<ApiMarker>();
         using var api=root.WithWebHostBuilder(b=>
         {
@@ -77,7 +79,13 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
                 services.AddSingleton(new Actors(tenant,creator,requester,reviewer,steward,admin,oper,fixture.TenantB,fixture.ActorB));
                 services.AddAuthentication(o=>o.DefaultAuthenticateScheme=ApprovalAuth.Scheme)
                     .AddScheme<AuthenticationSchemeOptions,ApprovalAuth>(ApprovalAuth.Scheme,_=>{});
-                services.AddHttpClient("coaequo-local-simulator").ConfigurePrimaryHttpMessageHandler(()=>simulator.Server.CreateHandler());
+                services.AddHttpClient("coaequo-local-simulator").ConfigurePrimaryHttpMessageHandler(()=>
+                    new SyntheticTargetAvailabilityHandler(simulator.Server.CreateHandler(),()=>
+                    {
+                        if(!targetUnavailable)return false;
+                        Interlocked.Increment(ref offlineTargetCalls);
+                        return true;
+                    }));
             });
         });
         using var engine=Client("creator");using var asking=Client("requester");using var approving=Client("reviewer");
@@ -211,7 +219,7 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
             new{tenant,firstApprovalId});
         var expiredDetail=await asking.GetFromJsonAsync<JsonElement>($"/api/v1/bundle-approvals/{firstApprovalId}",ct);
         Assert.Contains("renew",expiredDetail.GetProperty("allowedActions").EnumerateArray().Select(x=>x.GetString()));
-        // Concurrent renewal race: exactly one winner!
+        // Concurrent exact renewal retry: a single durable result may be returned twice.
         var renewBody=new{expectedPlanVersion=approvedPlanVersion,expectedApprovalVersion=2L,contentHash=approvedHash,reason="ADR0051 unchanged pre-dispatch renewal"};
         var renewRace=await Task.WhenAll(
             asking.PostAsJsonAsync($"/api/v1/bundle-approvals/{firstApprovalId}/renewals",renewBody,ct),
@@ -219,12 +227,23 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
         JsonElement renewed;
         try
         {
-            renewed=await Assert.Single(renewRace,r=>r.StatusCode==HttpStatusCode.OK).Content.ReadFromJsonAsync<JsonElement>(ct);
-            Assert.Single(renewRace,r=>r.StatusCode==HttpStatusCode.Conflict);
+            Assert.All(renewRace,r=>Assert.Equal(HttpStatusCode.OK,r.StatusCode));
+            renewed=await renewRace[0].Content.ReadFromJsonAsync<JsonElement>(ct);
+            var duplicate=await renewRace[1].Content.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.Equal(renewed.GetProperty("id").GetGuid(),duplicate.GetProperty("id").GetGuid());
         }
         finally{foreach(var r in renewRace)r.Dispose();}
         var renewedId=renewed.GetProperty("id").GetGuid();
         Assert.NotEqual(firstApprovalId,renewedId);
+        Assert.Equal(1,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM review.approval WHERE tenant_id=@tenant AND supersedes_approval_id=@firstApprovalId",new{tenant,firstApprovalId}));
+        using(var replay=await asking.PostAsJsonAsync($"/api/v1/bundle-approvals/{firstApprovalId}/renewals",renewBody,ct))
+        {
+            Assert.Equal(HttpStatusCode.OK,replay.StatusCode);
+            Assert.Equal(renewedId,(await replay.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid());
+        }
+        using(var mismatch=await asking.PostAsJsonAsync($"/api/v1/bundle-approvals/{firstApprovalId}/renewals",
+            new{expectedPlanVersion=approvedPlanVersion,expectedApprovalVersion=2L,contentHash=approvedHash,reason="Different request"},ct))
+            Assert.Equal(HttpStatusCode.Conflict,mismatch.StatusCode);
         Assert.Equal(firstApprovalId,renewed.GetProperty("supersedesApprovalId").GetGuid());
         Assert.Equal("Pending",renewed.GetProperty("state").GetString());
         Assert.Equal("AwaitingApproval",renewed.GetProperty("planState").GetString());
@@ -237,6 +256,23 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
             Assert.Equal("Approved",body.GetProperty("state").GetString());
             Assert.Equal(firstApprovalId,body.GetProperty("supersedesApprovalId").GetGuid());
         }
+        // Expired Pending renewal is also explicit, independent and preserves the old receipt.
+        var pendingPlan=await ValidatedUnderPolicyAsync(snapshot.Id,policy2,mapping2);
+        var pendingApproval=await RequestedAsync(pendingPlan);
+        var pendingApprovalId=pendingApproval.GetProperty("id").GetGuid();
+        await owner.ExecuteAsync("UPDATE review.approval SET expires_at=clock_timestamp()-interval '1 minute' WHERE tenant_id=@tenant AND id=@pendingApprovalId",
+            new{tenant,pendingApprovalId});
+        using(var pendingRenewal=await asking.PostAsJsonAsync($"/api/v1/bundle-approvals/{pendingApprovalId}/renewals",
+            new{expectedPlanVersion=pendingApproval.GetProperty("planVersion").GetInt64(),expectedApprovalVersion=pendingApproval.GetProperty("approvalVersion").GetInt64(),
+                contentHash=pendingApproval.GetProperty("contentHash").GetString(),reason="Expired Pending renewal"},ct))
+        {
+            Assert.Equal(HttpStatusCode.OK,pendingRenewal.StatusCode);
+            var pendingReceipt=await pendingRenewal.Content.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.Equal("Pending",pendingReceipt.GetProperty("state").GetString());
+            Assert.Equal(pendingApprovalId,pendingReceipt.GetProperty("supersedesApprovalId").GetGuid());
+            Assert.Equal(pendingApproval.GetProperty("scopeHash").GetString(),pendingReceipt.GetProperty("scopeHash").GetString());
+        }
+
         // Rejected approval veto: even if expired, Rejected can NEVER be renewed.
         await owner.ExecuteAsync("UPDATE review.approval SET expires_at=clock_timestamp()-interval '1 minute' WHERE tenant_id=@tenant AND id=@rejectId",
             new{tenant,rejectId});
@@ -295,6 +331,16 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
             Assert.Equal(HttpStatusCode.OK,replay.StatusCode);
             Assert.Equal(successorId,(await replay.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid());
         }
+        targetUnavailable=true;
+        try
+        {
+            using var offlineReplay=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{predPlanId}/successors",succRequest,ct);
+            Assert.Equal(HttpStatusCode.OK,offlineReplay.StatusCode);
+            Assert.Equal(successorId,(await offlineReplay.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid());
+            Assert.Equal(0,offlineTargetCalls);
+        }
+        finally{targetUnavailable=false;}
+
         // Fingerprint collision with different reason returns 409 Conflict.
         using(var collision=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{predPlanId}/successors",new
         {
@@ -302,6 +348,18 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
             policyRevisionId=policy3.RevisionId,policyRevision=policy3.Revision,policyDigest=policy3.Digest,
             mappings=new[]{new{snapshotId=snapshot.Id,mappingId=mapping3.Id,mappingVersion=mapping3.Version}},reason="Different reason"
         },ct)) Assert.Equal(HttpStatusCode.Conflict,collision.StatusCode);
+        using(var changedVersion=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{predPlanId}/successors",new
+        {
+            expectedPlanVersion=predVersion+1,requestFingerprint=fp2,selectedItemIds=new[]{pendingItemId},
+            policyRevisionId=policy3.RevisionId,policyRevision=policy3.Revision,policyDigest=policy3.Digest,
+            mappings=new[]{new{snapshotId=snapshot.Id,mappingId=mapping3.Id,mappingVersion=mapping3.Version}},reason="Policy rev 3 successor"
+        },ct)) Assert.Equal(HttpStatusCode.Conflict,changedVersion.StatusCode);
+        using(var changedMapping=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{predPlanId}/successors",new
+        {
+            expectedPlanVersion=predVersion,requestFingerprint=fp2,selectedItemIds=new[]{pendingItemId},
+            policyRevisionId=policy3.RevisionId,policyRevision=policy3.Revision,policyDigest=policy3.Digest,
+            mappings=new[]{new{snapshotId=snapshot.Id,mappingId=mapping3.Id,mappingVersion=mapping3.Version+1}},reason="Policy rev 3 successor"
+        },ct)) Assert.Equal(HttpStatusCode.Conflict,changedMapping.StatusCode);
         // Second transfer of already-transferred item with new fingerprint returns 409 Conflict.
         using(var doubleTransfer=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{predPlanId}/successors",new
         {
@@ -671,6 +729,12 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
         Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.entity_link WHERE tenant_id=@tenant",new{tenant}));
         await using var targetDb=new NpgsqlConnection(targetCs);await targetDb.OpenAsync(ct);
         Assert.Equal(0,await targetDb.ExecuteScalarAsync<int>("SELECT count(*)::int FROM simulator.typed_effect_receipt"));
+    }
+
+    private sealed class SyntheticTargetAvailabilityHandler(HttpMessageHandler inner,Func<bool> unavailable):DelegatingHandler(inner)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancellationToken) =>
+            unavailable()?Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)):base.SendAsync(request,cancellationToken);
     }
 
     public sealed record Actors(Guid Tenant,Guid Creator,Guid Requester,Guid Reviewer,Guid Steward,Guid Admin,Guid Operator,Guid ForeignTenant,Guid Foreign);

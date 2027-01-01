@@ -106,7 +106,6 @@ Owner approved the review corrections (0040–0043) and mode-aware ownership cla
 | [0049](0049-sql-first-state-and-ef-migrations.md) | SQL-first state transitions; EF Core migrations | S02 onward | Accepted, owner selected A 2026-12-31 |
 | [0050](0050-trusted-bundle-verification.md) | Independent bounded semantic verification; fail closed | S02 T04-B onward | Accepted, owner selected A 2026-12-31; runtime gates pending |
 | [0051](0051-pre-dispatch-approval-renewal.md) | Reauthorize expired unchanged pre-dispatch scope | S02 T05 | Accepted, owner selected B 2026-12-31; runtime gates pending |
-
 | [0052](0052-exact-t05-request-replay.md) | Additive durable exact-request replay evidence before dispatch | S02 T05 | Accepted design, owner selected A 2027-01-01; runtime gates pending |
 
 Refinements use shipped schema 010 and green CI at `eef8d27`. Earlier decisions remain historical. No model, connector or production deployment automatically approved.
