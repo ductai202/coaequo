@@ -66,6 +66,8 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
         });
         var config=fixture.Config.AsEnumerable().ToDictionary(x=>x.Key,x=>x.Value);
         config["Coaequo:Targets:BaseAddress"]="http://localhost/";
+        // Even with the legacy V1 admission flag on in this disposable fixture, V2 is not supported.
+        config["Coaequo:Execution:DispatchEnabled"]="true";
         var prefix=$"Coaequo:Targets:Tenants:{tenant:D}:{alias}:";
         config[prefix+"Route"]=alias;config[prefix+"AccessToken"]=token;config[prefix+"CanonicalNamespaceId"]=ns.ToString();
         var targetUnavailable=false;
@@ -158,7 +160,7 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
         using(var v1plan=await operating.GetAsync($"/api/v1/plans/{planId}",ct))
             Assert.Equal(HttpStatusCode.NotFound,v1plan.StatusCode);
         using(var v1start=await operating.PostAsJsonAsync($"/api/v1/plans/{planId}/start",new{expectedVersion=planVersion+2,reason="Not supported"},ct))
-            Assert.Equal(HttpStatusCode.Conflict,v1start.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound,v1start.StatusCode);
         var historical=await engine.GetFromJsonAsync<JsonElement>($"/api/v1/bundle-plans/{planId}",ct);
         Assert.Equal("Approved",historical.GetProperty("state").GetString());Assert.Empty(historical.GetProperty("allowedActions").EnumerateArray());
 
@@ -492,7 +494,56 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
         Assert.Equal(fullPage.Items.Select(x=>x.Id),queueHttp.GetProperty("items").EnumerateArray().Select(x=>x.GetProperty("id").GetGuid()));
         var foreignQueue=await foreign.GetFromJsonAsync<JsonElement>("/api/v1/bundle-approvals",ct);
         Assert.Empty(foreignQueue.GetProperty("items").EnumerateArray());
-        // --- Raw coaequo_app SQL guard checks for migration 015 ---
+        // 016 owner-only structural fixture. These bytes are deliberately not a target request.
+        // Roll back every probe; no app privilege, effect or dispatch is involved.
+        const string wireProbeSql="""
+            INSERT INTO execution.bundle_wire_intent(tenant_id,id,plan_id,item_id,entity,canonical_identity,
+                namespace_id,approval_id,selected,scope_digest,logical_digest,wire_contract,target_contract,wire_bytes,wire_digest)
+            SELECT @insertTenant,@wireId,x.plan_id,x.item_id,x.entity,i.identity,s.namespace_id,@insertApproval,@selected,
+                s.scope_digest,coalesce(@logical::text,x.logical_digest),'coaequo-bundle-wire-v1',
+                CASE WHEN x.entity='learner' THEN 'sim-learner-v1' ELSE 'sim-typed-v2' END,@bytes,@digest
+            FROM review.bundle_approval_item x
+            JOIN execution.migration_item i ON i.tenant_id=x.tenant_id AND i.id=x.item_id
+            JOIN review.bundle_approval_scope s ON s.tenant_id=x.tenant_id AND s.approval_id=x.approval_id
+            WHERE x.tenant_id=@tenant AND x.approval_id=@highRiskId AND x.selected ORDER BY x.item_id LIMIT 1
+            """;
+        var bytes=Encoding.UTF8.GetBytes("{\"fixture\":\"structural-only\"}");
+        var digest=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        async Task ProbeWireAsync(Guid insertTenant,Guid insertApproval,bool selected,string? logical,string? deniedCode,
+            string? mutation=null)
+        {
+            await using var tx=await owner.BeginTransactionAsync(ct);
+            var wireId=Guid.NewGuid();
+            var args=new{tenant,highRiskId,insertTenant,insertApproval,selected,logical,bytes,digest,wireId};
+            try
+            {
+                if(deniedCode is not null && mutation is null)
+                {
+                    var ex=await Assert.ThrowsAsync<PostgresException>(()=>owner.ExecuteAsync(wireProbeSql,args,tx));
+                    Assert.Equal(deniedCode,ex.SqlState);
+                }
+                else
+                {
+                    Assert.Equal(1,await owner.ExecuteAsync(wireProbeSql,args,tx));
+                    if(mutation is not null)
+                    {
+                        var ex=await Assert.ThrowsAsync<PostgresException>(()=>owner.ExecuteAsync(mutation,new{tenant,wireId},tx));
+                        Assert.Equal("55000",ex.SqlState);Assert.Equal("bundle_wire_evidence_immutable",ex.MessageText);
+                    }
+                }
+            }
+            finally{await tx.RollbackAsync(ct);}
+        }
+        await ProbeWireAsync(tenant,highRiskId,true,null,null);
+        await ProbeWireAsync(fixture.TenantB,highRiskId,true,null,PostgresErrorCodes.ForeignKeyViolation);
+        await ProbeWireAsync(tenant,firstApprovalId,true,null,PostgresErrorCodes.ForeignKeyViolation);
+        await ProbeWireAsync(tenant,highRiskId,true,new string('0',64),PostgresErrorCodes.ForeignKeyViolation);
+        await ProbeWireAsync(tenant,highRiskId,false,null,PostgresErrorCodes.CheckViolation);
+        await ProbeWireAsync(tenant,highRiskId,true,null,"55000","UPDATE execution.bundle_wire_intent SET wire_bytes=wire_bytes WHERE tenant_id=@tenant AND id=@wireId");
+        await ProbeWireAsync(tenant,highRiskId,true,null,"55000","DELETE FROM execution.bundle_wire_intent WHERE tenant_id=@tenant AND id=@wireId");
+        Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.bundle_wire_intent"));
+        Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.bundle_wire_parent_reference"));
+        // --- Raw coaequo_app SQL guard checks remain closed after 016 ---
         await using (var raw=new NpgsqlConnection(fixture.Owner))
         {
             await raw.OpenAsync(ct);
