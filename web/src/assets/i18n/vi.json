@@ -410,6 +410,8 @@
   "bundleApprovalBoundary": "Phê duyệt ghi nhận phạm vi logic đã xem xét; không khởi chạy, tiếp tục hay ghi dữ liệu vào đích.",
   "bundleApprovalRecorded": "Trạng thái trong danh sách là trạng thái đã ghi nhận; mở chi tiết để xác minh phạm vi hiện tại.",
   "bundleApprovalPolicyRequired": "Cần chính sách nghiệp vụ hiện hành để đưa ra quyết định độc lập.",
+  "bundleApprovalHistoricalExpiredBadge": "Phê duyệt đã hết hạn",
+  "bundleApprovalHistoricalExpired": "Phê duyệt đã hết hạn. Quyết định lịch sử vẫn là Đã phê duyệt; không còn hiệu lực hiện tại.",
   "bundleApprovalStale": "Yêu cầu phê duyệt đã lỗi thời hoặc hết hạn. Không thể đưa ra quyết định.",
   "bundleApprovalIndependent": "Cả người tạo kế hoạch lẫn người gửi yêu cầu đều không thể duyệt yêu cầu này. Người duyệt phải có quyền Approver độc lập đang hiệu lực.",
   "bundlePlanVersion": "Phiên bản kế hoạch",

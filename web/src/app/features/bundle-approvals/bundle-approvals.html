@@ -17,7 +17,7 @@
             <li class="split">
               <a [routerLink]="['/bundle-approvals',approval.id]"><code>{{ approval.id }}</code></a>
               <span class="badge">{{ i18n.label(approval.state) }}</span>
-              @if (approval.isStale || expired(approval)) { <span class="badge warn">{{ i18n.t('conflictStaleBadge') }}</span> }
+              @if (approval.state === 'Approved' && expiredAny(approval)) { <span class="badge warn">{{ i18n.t('bundleApprovalHistoricalExpiredBadge') }}</span> } @else if (approval.isStale || expired(approval)) { <span class="badge warn">{{ i18n.t('conflictStaleBadge') }}</span> }
             </li>
           }
         </ul>
@@ -31,7 +31,7 @@
       @else { <cq-feedback [working]="policy.loading()" [error]="policy.error()" /> }
     }
     @if (detail.data(); as item) {
-      @if (stale(item)) { <p class="notice warn" role="status">{{ i18n.t('bundleApprovalStale') }}</p> }
+      @if (item.state === 'Approved' && expiredAny(item)) { <p class="notice warn" role="status">{{ i18n.t('bundleApprovalHistoricalExpired') }}</p> } @else if (stale(item)) { <p class="notice warn" role="status">{{ i18n.t('bundleApprovalStale') }}</p> }
       @if (item.exceedsRecordThreshold) { <p class="notice warn" role="status">{{ i18n.t('bundleApprovalHighRisk') }}</p> }
       <section class="panel stack">
         <div class="split"><h2>{{ i18n.t('approvedScope') }}</h2><span class="badge">{{ i18n.label(item.state) }}</span></div>

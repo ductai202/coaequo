@@ -410,6 +410,8 @@
   "bundleApprovalBoundary": "Approval records the reviewed logical scope; it does not start, resume or write to the destination.",
   "bundleApprovalRecorded": "List status is recorded; open the detail to verify the current scope.",
   "bundleApprovalPolicyRequired": "A current business policy is required for an independent decision.",
+  "bundleApprovalHistoricalExpiredBadge": "Historical approval expired",
+  "bundleApprovalHistoricalExpired": "Historical approval expired. The recorded decision remains Approved; it is no longer current.",
   "bundleApprovalStale": "This approval is stale or expired. No decision is available.",
   "bundleApprovalIndependent": "Neither the plan creator nor the requester may review this approval. The reviewer needs a current independent Approver grant.",
   "bundlePlanVersion": "Plan version",

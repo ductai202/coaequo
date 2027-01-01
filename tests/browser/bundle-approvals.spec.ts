@@ -40,3 +40,18 @@ test('rejected expired approval never offers renewal even if server advertises r
   await expect(page.getByRole('button', { name: 'Renew expired scope' })).toHaveCount(0);
   check();
 });
+test('expired historical approval stays Approved but clearly shows expired authority in EN and VI', async ({ page }) => {
+  const item = { ...approval, id: 'historical-expired', state: 'Approved', planState: 'Approved',
+    reviewerId: approver.actorId, decisionReason: 'Historical approved decision', decidedAt: '2020-01-01T00:00:00Z',
+    expiresAt: '2020-01-02T00:00:00Z', isStale: false, allowedActions: [] };
+  const check = await setupApi(page, { 'GET /bundle-approvals': pageOf([item]),
+    'GET /bundle-approvals/historical-expired': item, 'GET /typed-mappings/policy': pin }, approver);
+  await page.goto('/bundle-approvals');
+  await expect(page.getByText('Historical approval expired', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'historical-expired', exact: true }).click();
+  await expect(page.getByText('Historical approval expired. The recorded decision remains Approved; it is no longer current.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Historical approved decision', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'VI', exact: true }).click();
+  await expect(page.getByText('Phê duyệt đã hết hạn. Quyết định lịch sử vẫn là Đã phê duyệt; không còn hiệu lực hiện tại.', { exact: true })).toBeVisible();
+  check();
+});
