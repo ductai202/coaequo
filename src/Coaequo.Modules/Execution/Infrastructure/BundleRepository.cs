@@ -17,7 +17,7 @@ internal static class BundleRepository
         typed_writable_kinds AS TypedKindsRaw,business_policy_revision_id AS PolicyRevisionId,business_policy_revision AS PolicyRevision,
         business_policy_digest AS PolicyDigest,bundle_member_count AS MemberCount,bundle_manifest_hash AS ManifestHash,
         state,version,validation_token AS ValidationToken,validation_actor_id AS ValidationActorId,content_hash AS ContentHash,
-        total,eligible,held,blocked,unchanged,duplicate,rejected
+        total,eligible,held,blocked,unchanged,duplicate,rejected,approval_id AS ApprovalId,parent_plan_id AS ParentPlanId
         """;
     private const string MemberColumns="""
         id,snapshot_id AS SnapshotId,source_connection_id AS SourceConnectionId,dataset_id AS DatasetId,source_system AS SourceSystem,
@@ -89,11 +89,11 @@ internal static class BundleRepository
     internal static async Task InsertAsync(ScopedTransaction tx,BundleHeader h,BundleMember[] members,CancellationToken ct)
     {
         await tx.Connection.ExecuteAsync(Sql(tx,"""
-            INSERT INTO execution.migration_plan(tenant_id,id,created_by,plan_shape,target_connection_id,target_namespace,
+            INSERT INTO execution.migration_plan(tenant_id,id,created_by,plan_shape,parent_plan_id,target_connection_id,target_namespace,
              namespace_id,target_contract,target_atomic,target_keyed,target_retention_seconds,typed_contract,typed_atomic,
              typed_parent_atomic,typed_keyed,typed_retention_seconds,typed_writable_kinds,business_policy_revision_id,
              business_policy_revision,business_policy_digest,bundle_member_count,bundle_manifest_hash)
-            VALUES(@tenant,@Id,@CreatedBy,2,@TargetConnectionId,@Alias,@NamespaceId,@LearnerContract,@LearnerAtomic,@LearnerKeyed,@LearnerRetention,
+            VALUES(@tenant,@Id,@CreatedBy,2,@ParentPlanId,@TargetConnectionId,@Alias,@NamespaceId,@LearnerContract,@LearnerAtomic,@LearnerKeyed,@LearnerRetention,
              @TypedContract,@TypedAtomic,@AtomicParentPreconditions,@TypedKeyed,@TypedRetention,@TypedKinds,
              @PolicyRevisionId,@PolicyRevision,@PolicyDigest,@MemberCount,@ManifestHash)
             """,Args(h,tx.TenantId),ct));
@@ -124,10 +124,11 @@ internal static class BundleRepository
     {
         var tenant=tx.TenantId;var id=h.Id;
         var digest=BundleHash.Digest(bytes);
+        var expectedRejected=h.ParentPlanId.HasValue?0L:members.Where(m=>m.InputRole=="write_input").Sum(m=>m.Rejected);
         if(h.ContentHash!=digest || h.Total!=items.LongLength || h.Eligible!=items.Count(x=>x.State=="Pending") ||
            h.Held!=items.Count(x=>x.State=="Held") || h.Blocked!=items.Count(x=>x.State=="Blocked") ||
            h.Unchanged!=items.Count(x=>x.State=="Unchanged") || h.Duplicate!=items.Count(x=>x.State=="Duplicate") ||
-           h.Rejected!=members.Where(m=>m.InputRole=="write_input").Sum(m=>m.Rejected))return false;
+           h.Rejected!=expectedRejected)return false;
         if(!await tx.Connection.ExecuteScalarAsync<bool>(Sql(tx,"""
             SELECT EXISTS(SELECT 1 FROM execution.bundle_plan_manifest WHERE tenant_id=@tenant AND plan_id=@id
                 AND plan_shape=2 AND contract=@contract AND digest=@digest AND canonical_bytes=@bytes)
@@ -234,6 +235,7 @@ internal static class BundleRepository
             INSERT INTO execution.bundle_plan_manifest(tenant_id,plan_id,contract,canonical_bytes,digest)
             VALUES(@tenant,@id,@contract,@bytes,@digest)
             """,new{tenant=tx.TenantId,id=h.Id,contract=BundleHash.Contract,bytes,digest},ct));
+        var rejectedCount=h.ParentPlanId.HasValue?0L:members.Where(m=>m.InputRole=="write_input").Sum(m=>m.Rejected);
         var updated=await tx.Connection.ExecuteAsync(Sql(tx,"""
             UPDATE execution.migration_plan SET state='Validated',version=version+1,validation_token=NULL,validation_actor_id=NULL,
               content_hash=@digest,total=@total,eligible=@eligible,held=@held,blocked=@blocked,unchanged=@unchanged,duplicate=@duplicate,
@@ -242,7 +244,17 @@ internal static class BundleRepository
             """,new{tenant=tx.TenantId,id=h.Id,version=h.Version,token=h.ValidationToken,digest,total=items.Length,
                 eligible=items.Count(i=>i.State=="Pending"),held=items.Count(i=>i.State=="Held"),blocked=items.Count(i=>i.State=="Blocked"),
                 unchanged=items.Count(i=>i.State=="Unchanged"),duplicate=items.Count(i=>i.State=="Duplicate"),
-                rejected=members.Where(m=>m.InputRole=="write_input").Sum(m=>m.Rejected)},ct));
+                rejected=rejectedCount},ct));
         if(updated!=1)throw new ScopeException("bundle_plan_changed",409);
+    }
+    internal static async Task<HashSet<(Guid SnapshotId,long RowNumber)>?> TransferredRowsAsync(ScopedTransaction tx,BundleHeader h,CancellationToken ct)
+    {
+        if(!h.ParentPlanId.HasValue) return null;
+        var rows=await tx.Connection.QueryAsync<(Guid SnapshotId,long RowNumber)>(Sql(tx,"""
+            SELECT source_snapshot_id AS SnapshotId,source_row AS RowNumber
+            FROM execution.bundle_item_transfer
+            WHERE tenant_id=@tenant AND successor_plan_id=@planId
+            """,new{tenant=tx.TenantId,planId=h.Id},ct));
+        return rows.ToHashSet();
     }
 }

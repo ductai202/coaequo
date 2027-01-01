@@ -209,6 +209,7 @@ public static class ExecutionComposition
         services.AddScoped<Coaequo.Modules.Execution.Application.PlanService>();
         services.AddScoped<Coaequo.Modules.Execution.Application.PlanControlService>();
         services.AddScoped<Coaequo.Modules.Review.Application.ApprovalService>();
+        services.AddScoped<Coaequo.Modules.Review.Application.BundleApprovalService>();
         services.AddScoped<Coaequo.Modules.Review.Application.BusinessPolicyService>();
         services.AddScoped<IEntityLinkReader,EntityLinkRepository>();
         services.AddSingleton<SimulatorTransport>();

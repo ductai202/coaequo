@@ -94,7 +94,7 @@ test('validation posts expectedVersion only and renders impact, member, item and
   await expect.poll(() => calls.length).toBe(1);
   expect(calls[0]).toEqual({ expectedVersion: 1 });
   await expect(page.getByRole('heading', { name:'Impact by record type' })).toBeVisible();
-  await expect(page.getByText('Validation candidates only. No target writes, approval or dispatch are available.', { exact:true })).toBeVisible();
+  await expect(page.getByText('Validation and independent approval only. No target writes or dispatch are available.', { exact:true })).toBeVisible();
   await expect(page.getByText('item-held', { exact:true }).first()).toBeVisible();
   await expect(page.getByRole('link', { name:'case-a', exact:true })).toBeVisible();
   await expect(page.locator('article').filter({hasText:'child-a'}).getByText('item-held',{exact:true})).toBeVisible();

@@ -74,7 +74,7 @@ app.MapGet("/health/ready", async (Store store, IConfiguration config, Cancellat
     await store.ReadyAsync(ct,checkIdentity:true)
         ? Results.Ok(new { status = "ready", signal = await CapSetup.BrokerSignalStatusAsync(config,ct) })
         : Results.Json(new { status = "unready", database = "unavailable" }, statusCode: 503));
-var api = app.MapGroup("/api/v1").MapSession().MapWorkspace().MapPlatform().MapPlans().MapReconciliation().MapConflicts().MapBundlePlans();
+var api = app.MapGroup("/api/v1").MapSession().MapWorkspace().MapPlatform().MapPlans().MapReconciliation().MapConflicts().MapBundlePlans().MapBundleApprovals();
 api.MapSourcesMapping();
 app.Map("/api/{**unmatched}", () => Results.NotFound());
 app.MapFallbackToFile("index.html");

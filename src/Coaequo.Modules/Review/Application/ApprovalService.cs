@@ -166,7 +166,7 @@ public sealed class ApprovalService(Store store,ITargetOutcomeReader target)
         ScopeAuthorization.DemandTenant(scope,"Engineer","Approver","Operator","Auditor");
         await using var tx=await store.OpenAsync(scope.TenantId!.Value,ct);
         var rows=(await tx.Connection.QueryAsync<ApprovalRow>(PlanQueries.Sql(tx,"SELECT "+Columns+" "+"""
-             FROM review.approval WHERE tenant_id=@tenant AND (@cursor::uuid IS NULL OR id<@cursor)
+             FROM review.approval WHERE tenant_id=@tenant AND approval_shape=1 AND (@cursor::uuid IS NULL OR id<@cursor)
              ORDER BY id DESC LIMIT 101
              """,new {tenant=tx.TenantId,cursor},ct))).AsList();
         var result=new List<ApprovalView>(rows.Count);
@@ -176,7 +176,7 @@ public sealed class ApprovalService(Store store,ITargetOutcomeReader target)
 
     internal static async Task<ApprovalRow> FindAsync(ScopedTransaction tx,Guid id,CancellationToken ct,bool takeLock=false) =>
         await tx.Connection.QuerySingleOrDefaultAsync<ApprovalRow>(PlanQueries.Sql(tx,"SELECT "+Columns+" "+"""
-             FROM review.approval WHERE tenant_id=@tenant AND id=@id
+             FROM review.approval WHERE tenant_id=@tenant AND id=@id AND approval_shape=1
              """+(takeLock?" FOR UPDATE":""),new {tenant=tx.TenantId,id},ct))
         ?? throw new ScopeException("approval_not_found",404);
 
@@ -185,7 +185,7 @@ public sealed class ApprovalService(Store store,ITargetOutcomeReader target)
         if (plan.ApprovalId is null || plan.ContentHash is null || operatorId==Guid.Empty) return false;
         return await tx.Connection.ExecuteScalarAsync<bool>(PlanQueries.Sql(tx,"""
             SELECT EXISTS(SELECT 1 FROM review.approval
-                WHERE tenant_id=@tenant AND id=@approval AND plan_id=@plan AND state='Approved'
+                WHERE tenant_id=@tenant AND id=@approval AND plan_id=@plan AND approval_shape=1 AND state='Approved'
                   AND content_hash=@hash AND reviewer_id<>requester_id AND reviewer_id<>@creator
                   AND expires_at>clock_timestamp()
                   AND access.actor_has_role(@tenant,reviewer_id,'Approver')
@@ -199,7 +199,7 @@ public sealed class ApprovalService(Store store,ITargetOutcomeReader target)
         if(plan.State!="Paused" || plan.ApprovalId is null || plan.ContentHash is null) return false;
         var expired=await tx.Connection.ExecuteScalarAsync<bool>(PlanQueries.Sql(tx,"""
             SELECT EXISTS(SELECT 1 FROM review.approval WHERE tenant_id=@tenant AND id=@approval AND plan_id=@plan
-               AND content_hash=@hash AND expires_at<=clock_timestamp()
+               AND approval_shape=1 AND content_hash=@hash AND expires_at<=clock_timestamp()
                AND (state='Approved' OR (state='Pending' AND supersedes_approval_id IS NOT NULL)))
             """,new{tenant=tx.TenantId,approval=plan.ApprovalId,plan=plan.Id,hash=plan.ContentHash},ct));
         if(!expired) return false;
@@ -252,7 +252,7 @@ public sealed class ApprovalService(Store store,ITargetOutcomeReader target)
 
     internal static Task<bool> IsItemCoveredAsync(ScopedTransaction tx,Guid? approval,Guid item,CancellationToken ct)=>
         tx.Connection.ExecuteScalarAsync<bool>(PlanQueries.Sql(tx,"""
-           SELECT EXISTS(SELECT 1 FROM review.approval a WHERE a.tenant_id=@tenant AND a.id=@approval AND
+           SELECT EXISTS(SELECT 1 FROM review.approval a WHERE a.tenant_id=@tenant AND a.id=@approval AND a.approval_shape=1 AND
               (a.supersedes_approval_id IS NULL OR EXISTS(SELECT 1 FROM review.approval_remaining_item m
                 WHERE m.tenant_id=a.tenant_id AND m.approval_id=a.id AND m.item_id=@item)))
            """,new{tenant=tx.TenantId,approval,item},ct));

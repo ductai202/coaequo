@@ -138,7 +138,7 @@ public sealed class BundleValidationTests(SourcesIntegrationFixture fixture):ICl
         finally{foreach(var r in competing) r.Dispose();}
         Assert.Equal("Validated",validated.GetProperty("state").GetString());
         Assert.Equal(64,validated.GetProperty("contentHash").GetString()!.Length);
-        Assert.Empty(validated.GetProperty("allowedActions").EnumerateArray());
+        Assert.Equal(["approval-requests"],validated.GetProperty("allowedActions").EnumerateArray().Select(x=>x.GetString()));
         Assert.Equal(9,validated.GetProperty("total").GetInt32());
         Assert.Equal(4,validated.GetProperty("eligible").GetInt32());
         Assert.Equal(1,validated.GetProperty("duplicate").GetInt32());

@@ -15,7 +15,8 @@ internal sealed record BundleHeader(Guid Id,Guid CreatedBy,DateTime CreatedAt,Gu
  string LearnerContract,bool LearnerAtomic,bool LearnerKeyed,int LearnerRetention,string TypedContract,bool TypedAtomic,
  bool AtomicParentPreconditions,bool TypedKeyed,int TypedRetention,Array TypedKindsRaw,
  Guid PolicyRevisionId,long PolicyRevision,string PolicyDigest,int MemberCount,string ManifestHash,string State,long Version,
- Guid? ValidationToken,Guid? ValidationActorId,string? ContentHash,long Total,long Eligible,long Held,long Blocked,long Unchanged,long Duplicate,long Rejected)
+ Guid? ValidationToken,Guid? ValidationActorId,string? ContentHash,long Total,long Eligible,long Held,long Blocked,long Unchanged,long Duplicate,long Rejected,
+ Guid? ApprovalId=null,Guid? ParentPlanId=null)
 {
     internal string[] TypedKinds=>TypedKindsRaw is string[] values && values.Length<=2 && values.All(x=>x is "course" or "enrollment") &&
         values.Distinct(StringComparer.Ordinal).Count()==values.Length?values:throw new ScopeException("bundle_scope_changed",409);
@@ -28,7 +29,10 @@ internal sealed record BundleHeader(Guid Id,Guid CreatedBy,DateTime CreatedAt,Gu
         && cap.Typed.WritableEntityKinds.Order(StringComparer.Ordinal).SequenceEqual(TypedKinds.Order(StringComparer.Ordinal));
     internal BundlePlanSummary View(bool fresh,bool engineer)=>new(Id,2,State,Version,CreatedBy,CreatedAt,TargetConnectionId,NamespaceId,
        LearnerContract,TypedContract,AtomicParentPreconditions,PolicyRevisionId,PolicyRevision,PolicyDigest,ContentHash,BundleHash.Contract,
-       Total,Eligible,Held,Blocked,Unchanged,Duplicate,Rejected,!fresh,fresh&&engineer&&State=="Draft"?["validate"]:[]);
+       Total,Eligible,Held,Blocked,Unchanged,Duplicate,Rejected,!fresh,
+       fresh&&engineer&&State=="Draft"?["validate"]:
+       fresh&&engineer&&State=="Validated"&&Eligible>0&&ApprovalId is null?["approval-requests"]:[],
+       ManifestHash,ApprovalId,ParentPlanId);
 }
 internal sealed record BundleMember(Guid Id,Guid SnapshotId,Guid SourceConnectionId,Guid DatasetId,string SourceSystem,string EntityKind,
  string InputRole,string SnapshotHash,long SnapshotRevision,int SchemaVersion,string SchemaDigest,int ParserVersion,string ProjectionRevision,

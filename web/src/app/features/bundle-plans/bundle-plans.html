@@ -1,6 +1,7 @@
 <div class="stage">
   <div class="actions">
     <a class="button" routerLink="/plans">{{ i18n.t('bundleLegacyPlans') }}</a>
+    <a class="button" routerLink="/bundle-approvals">{{ i18n.t('bundleApprovals') }}</a>
     @if (id()) { <a class="button" routerLink="/bundle-plans">{{ i18n.t('bundlePlans') }}</a> }
     <button type="button" (click)="refresh()" [disabled]="command().busy() || detail.loading() || plans.loading() || policy.loading()">{{ i18n.t('refresh') }}</button>
   </div>
@@ -37,7 +38,7 @@
         <ul class="queue">
           @for (plan of data.items; track plan.id) {
             <li class="split"><a [routerLink]="['/bundle-plans', plan.id]"><code>{{ plan.id }}</code></a>
-              @if (plan.state === 'Validated') { <span class="badge">{{ i18n.t('bundleRecordedValidation') }}</span> } @else { <cq-badge [value]="plan.state" /> } @if (plan.isStale) { <span class="badge warn">{{ i18n.t('conflictStaleBadge') }}</span> }
+              @if (plan.state === 'Validated') { <span class="badge">{{ i18n.t('bundleRecordedValidation') }}</span> } @else if (hasResults(plan)) { <span class="badge">{{ i18n.label(plan.state) }} · {{ i18n.t('bundleApprovalRecordedShort') }}</span> } @else { <cq-badge [value]="plan.state" /> } @if (plan.isStale) { <span class="badge warn">{{ i18n.t('conflictStaleBadge') }}</span> }
             </li>
           }
         </ul>
@@ -114,6 +115,7 @@
           <div><dt>{{ i18n.t('policy') }}</dt><dd>{{ i18n.number(plan.policyRevision) }} · <code>{{ plan.policyRevisionId }}</code></dd></div>
           <div><dt>{{ i18n.t('actor') }}</dt><dd><code>{{ plan.createdBy }}</code></dd></div>
           @if (plan.contentHash) { <div><dt>{{ i18n.t('bundleLogicalDigest') }}</dt><dd><code>{{ plan.contentHash }}</code></dd></div> }
+          @if (plan.manifestHash) { <div><dt>{{ i18n.t('bundleManifestHash') }}</dt><dd><code>{{ plan.manifestHash }}</code></dd></div> }
         </dl>
         <details><summary>{{ i18n.t('bundleContracts') }}</summary>
           <dl class="fact-grid">
@@ -124,6 +126,7 @@
             <div><dt>{{ i18n.t('conflictPolicyDigest') }}</dt><dd><code>{{ plan.policyDigest }}</code></dd></div>
           </dl>
         </details>
+        @if (plan.approvalId) { <div class="actions"><a class="button" [routerLink]="['/bundle-approvals',plan.approvalId]">{{ i18n.t('bundleOpenApproval') }}</a></div> }
         @if (canValidate(plan)) { <div class="actions"><button type="button" class="primary" (click)="validate(plan)" [disabled]="command().busy()">{{ i18n.t('bundleValidate') }}</button></div> }
       </section>
       <section class="panel stack">
@@ -155,7 +158,7 @@
           </article>
         }
       </section>
-      @if (plan.state === 'Validated') {
+      @if (hasResults(plan)) {
         <section class="panel stack">
           <h2>{{ i18n.t('bundleImpact') }}</h2>
           <p class="muted">{{ i18n.t('bundleCandidateHelp') }}</p>
@@ -247,6 +250,30 @@
             @if (data.nextCursor) { <div class="actions"><button type="button" (click)="moreResults('dependencies')" [disabled]="dependencies.loading()">{{ i18n.t('bundleMoreDependencies') }}</button></div> }
           }
         </section>
+        @if (canRequestApproval(plan)) {
+          <section class="panel stack">
+            <h2>{{ i18n.t('bundleRequestApproval') }}</h2>
+            <p>{{ i18n.t('bundleRequestHelp') }}</p>
+            <div class="actions"><button #request type="button" class="primary" [disabled]="command().busy()" (click)="openApproval(plan,approvalDialog,request)">{{ i18n.t('bundleRequestApproval') }}</button></div>
+            <dialog #approvalDialog aria-labelledby="bundle-request-title" aria-describedby="bundle-request-help" (close)="restoreApprovalFocus()">
+              <h2 id="bundle-request-title">{{ i18n.t('bundleRequestApproval') }}</h2>
+              <p class="notice warn" id="bundle-request-help">{{ i18n.t('bundleRequestHelp') }}</p>
+              <dl class="fact-grid">
+                <div><dt>{{ i18n.t('bundleCandidates') }}</dt><dd>{{ i18n.number(plan.eligible) }}</dd></div>
+                <div><dt>{{ i18n.t('held') }}</dt><dd>{{ i18n.number(plan.held) }}</dd></div>
+                <div><dt>{{ i18n.t('bundleBlocked') }}</dt><dd>{{ i18n.number(plan.blocked) }}</dd></div>
+                <div><dt>{{ i18n.t('bundleLogicalDigest') }}</dt><dd><code>{{ plan.contentHash }}</code></dd></div>
+              </dl>
+              <label class="form-field" for="bundle-request-reason">{{ i18n.t('reason') }}
+                <textarea id="bundle-request-reason" name="approvalReason" [(ngModel)]="approvalReason" required maxlength="256"></textarea>
+              </label>
+              <div class="actions">
+                <button type="button" (click)="approvalDialog.close()">{{ i18n.t('cancel') }}</button>
+                <button type="button" class="primary" (click)="requestApproval(plan,approvalDialog)" [disabled]="!validApprovalReason(approvalReason) || !canRequestApproval(plan) || command().busy()">{{ i18n.t('confirm') }}</button>
+              </div>
+            </dialog>
+          </section>
+        }
       }
     }
   }

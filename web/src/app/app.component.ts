@@ -16,7 +16,7 @@ const tenantNav: NavGroup[] = [
     { label: 'overview', route: '/overview' }, { label: 'connections', route: '/connections' },
     { label: 'datasets', route: '/datasets' }, { label: 'mapping', route: '/mappings' }, { label: 'typedMappings', route: '/typed-mappings' },
   ] },
-  { title: 'review', links: [{ label: 'plans', route: '/plans' }, { label: 'bundlePlans', route: '/bundle-plans' }, { label: 'approvals', route: '/approvals' }, { label: 'conflicts', route: '/conflicts' }] },
+  { title: 'review', links: [{ label: 'plans', route: '/plans' }, { label: 'bundlePlans', route: '/bundle-plans' }, { label: 'approvals', route: '/approvals' }, { label: 'bundleApprovals', route: '/bundle-approvals' }, { label: 'conflicts', route: '/conflicts' }] },
   { title: 'operate', links: [{ label: 'audit', route: '/audit' }] },
   { title: 'administer', links: [{ label: 'members', route: '/members' }] },
 ];

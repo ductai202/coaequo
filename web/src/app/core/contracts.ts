@@ -126,9 +126,9 @@ export interface TypedMappingView extends TypedMappingListItem, ActionResource {
 
 export interface BundleCreateMember { snapshotId: string; mappingId?: string; mappingVersion?: number; }
 export interface BundlePlanSummary extends ActionResource {
-  id: string; planShape: 2; state: 'Draft' | 'Validating' | 'Validated'; version: number; createdBy: string; createdAt: string;
+  id: string; planShape: 2; state: 'Draft' | 'Validating' | 'Validated' | 'AwaitingApproval' | 'Approved' | 'Rejected'; version: number; createdBy: string; createdAt: string;
   targetConnectionId: string; namespaceId: string; learnerContract: string; typedContract: string; atomicParentPreconditions: boolean;
-  policyRevisionId: string; policyRevision: number; policyDigest: string; contentHash?: string | null; digestContract: string;
+  policyRevisionId: string; policyRevision: number; policyDigest: string; contentHash?: string | null; manifestHash?: string | null; approvalId?: string | null; digestContract: string;
   total: number; eligible: number; held: number; blocked: number; unchanged: number; duplicate: number; rejected: number; isStale: boolean;
 }
 export interface BundleMember {
@@ -149,3 +149,17 @@ export interface BundleDependency {
   referenceType: 'PlannedItem' | 'VerifiedExternalLink' | 'Unresolved'; state: 'WaitingForParent' | 'Verified' | 'Blocked';
   reasonCode?: string | null; targetVersion?: number | null;
 }
+
+export interface BundleApprovalScopeItem {
+  itemId: string; memberId: string; sourceRow: number; entityKind: string; state: string; operation: string;
+  logicalDigest?: string | null; expectedTargetVersion?: number | null; reasonCode?: string | null; caseId?: string | null; caseVersion?: number | null;
+}
+export interface BundleApprovalSummary extends ActionResource {
+  id: string; planId: string; state: 'Pending' | 'Approved' | 'Rejected'; planState: 'AwaitingApproval' | 'Approved' | 'Rejected';
+  planVersion: number; approvalVersion: number; contentHash: string; manifestHash: string; scopeHash: string;
+  policyRevisionId: string; policyRevision: number; policyDigest: string; namespaceId: string; targetConnectionId: string;
+  requesterId: string; creatorId: string; reviewerId?: string | null; reason: string; decisionReason?: string | null;
+  createdAt: string; expiresAt: string; decidedAt?: string | null; total: number; eligible: number; held: number; blocked: number;
+  unchanged: number; duplicate: number; rejected: number; isStale: boolean;
+}
+export interface BundleApprovalView extends BundleApprovalSummary { scopeItems: readonly BundleApprovalScopeItem[]; }

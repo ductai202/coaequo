@@ -1,0 +1,666 @@
+﻿using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using Coaequo.Api;
+using Coaequo.IntegrationTests.Sources;
+using Coaequo.Modules.Access.Contracts;
+using Coaequo.Modules.Review.Application;
+using Coaequo.Modules.Sources.Application;
+using Coaequo.Modules.Sources.Contracts;
+using Coaequo.TargetSimulator;
+using Dapper;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Npgsql;
+
+namespace Coaequo.IntegrationTests.Execution;
+
+/// <summary>Initial independent approval via normal scoped synthetic HTTP workflows, no target writes.</summary>
+public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixture):IClassFixture<SourcesIntegrationFixture>
+{
+    [Fact]
+    public async Task Exact_initial_bundle_approval_is_independent_current_immutable_and_validation_only()
+    {
+        var ct=TestContext.Current.CancellationToken;
+        var tenant=fixture.TenantA; var creator=fixture.ActorA; var requester=Guid.NewGuid();
+        var reviewer=Guid.NewGuid();var steward=Guid.NewGuid();var admin=Guid.NewGuid();var oper=Guid.NewGuid();
+        await using var owner=new NpgsqlConnection(fixture.Owner);await owner.OpenAsync(ct);
+        await owner.ExecuteAsync("""
+            INSERT INTO access.account(id,issuer,subject,display_name)
+            VALUES(@requester,'approval-fixture',@requester::text,'Requester'),(@reviewer,'approval-fixture',@reviewer::text,'Reviewer'),
+              (@steward,'approval-fixture',@steward::text,'Steward'),(@admin,'approval-fixture',@admin::text,'Tenant Admin'),
+              (@oper,'approval-fixture',@oper::text,'Operator');
+            UPDATE access.membership SET roles=ARRAY['Engineer','Approver'] WHERE tenant_id=@tenant AND actor_id=@creator;
+            INSERT INTO access.membership(tenant_id,actor_id,display_name,roles)
+            VALUES(@tenant,@requester,'Requester',ARRAY['Engineer','Approver']),(@tenant,@reviewer,'Reviewer',ARRAY['Approver']),
+              (@tenant,@steward,'Steward',ARRAY['Steward']),(@tenant,@admin,'Tenant Admin',ARRAY['TenantAdmin']),
+              (@tenant,@oper,'Operator',ARRAY['Operator']);
+            """,new{tenant,creator,requester,reviewer,steward,admin,oper});
+        var stewardship=new CurrentScope(steward,tenant,"Synthetic Steward","Tenant A",["Steward"],false,"test");
+        var policyService=new BusinessPolicyService(fixture.Store);
+        var policy=(await policyService.ActivateSyntheticAsync(stewardship,0,100,"Synthetic initial policy",ct)).Pin;
+
+        await owner.ExecuteAsync("CREATE DATABASE simulator_bundle_approval_fixture");
+        var targetCs=new NpgsqlConnectionStringBuilder(fixture.Owner){Database="simulator_bundle_approval_fixture"}.ConnectionString;
+        var ns=Guid.NewGuid();const string alias="primary";const string token="synthetic-approval-target-token";
+        using var simulatorRoot=new WebApplicationFactory<SimulatorMarker>();
+        using var simulator=simulatorRoot.WithWebHostBuilder(b=>
+        {
+            b.UseEnvironment("Testing");
+            b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(new Dictionary<string,string?>
+            {
+                ["TargetSimulator:ConnectionString"]=targetCs,
+                ["TargetSimulator:Namespaces:primary:AccessToken"]=token,
+                ["TargetSimulator:Namespaces:primary:PhysicalNamespaceId"]=ns.ToString()
+            }));
+        });
+        var config=fixture.Config.AsEnumerable().ToDictionary(x=>x.Key,x=>x.Value);
+        config["Coaequo:Targets:BaseAddress"]="http://localhost/";
+        var prefix=$"Coaequo:Targets:Tenants:{tenant:D}:{alias}:";
+        config[prefix+"Route"]=alias;config[prefix+"AccessToken"]=token;config[prefix+"CanonicalNamespaceId"]=ns.ToString();
+        using var root=new WebApplicationFactory<ApiMarker>();
+        using var api=root.WithWebHostBuilder(b=>
+        {
+            b.UseEnvironment("Testing");
+            b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(config));
+            b.ConfigureTestServices(services=>
+            {
+                services.AddSingleton(new Actors(tenant,creator,requester,reviewer,steward,admin,oper,fixture.TenantB,fixture.ActorB));
+                services.AddAuthentication(o=>o.DefaultAuthenticateScheme=ApprovalAuth.Scheme)
+                    .AddScheme<AuthenticationSchemeOptions,ApprovalAuth>(ApprovalAuth.Scheme,_=>{});
+                services.AddHttpClient("coaequo-local-simulator").ConfigurePrimaryHttpMessageHandler(()=>simulator.Server.CreateHandler());
+            });
+        });
+        using var engine=Client("creator");using var asking=Client("requester");using var approving=Client("reviewer");
+        using var managing=Client("admin");using var operating=Client("operator");using var foreign=Client("foreign");using var platform=Client("platform");
+        using var noCsrf=Client("requester",false);
+        var worker=new ImportJobHandler(fixture.Store,fixture.Objects,fixture.Limits);
+        var snapshot=await ImportAsync();
+        var mapping=await PublishAsync(snapshot.Id);
+        using var target=await engine.PostAsJsonAsync("/api/v1/connections",new{name="Synthetic approval target",kind="LearnerSimulator",targetNamespace=alias},ct);
+        Assert.Equal(HttpStatusCode.Created,target.StatusCode);
+        var targetId=(await target.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
+
+        var plan=await ValidatedAsync();
+        var planId=plan.GetProperty("id").GetGuid();var planVersion=plan.GetProperty("version").GetInt64();
+        var hash=plan.GetProperty("contentHash").GetString()!;
+        var createUrl=$"/api/v1/bundle-plans/{planId}/approval-requests";
+        var request=new{expectedPlanVersion=planVersion,contentHash=hash,reason="Independent review requested"};
+        using(var denied=await noCsrf.PostAsJsonAsync(createUrl,request,ct))Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+        using(var denied=await approving.PostAsJsonAsync(createUrl,request,ct))Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+        using(var denied=await foreign.PostAsJsonAsync(createUrl,request,ct))Assert.Equal(HttpStatusCode.NotFound,denied.StatusCode);
+        using(var wrong=await asking.PostAsJsonAsync(createUrl,new{expectedPlanVersion=planVersion-1,contentHash=hash,reason="Stale version"},ct))
+            Assert.Equal(HttpStatusCode.Conflict,wrong.StatusCode); // expected RED: initial route absent
+        using(var wrong=await asking.PostAsJsonAsync(createUrl,new{expectedPlanVersion=planVersion,contentHash=new string('0',64),reason="Wrong hash"},ct))
+            Assert.Equal(HttpStatusCode.Conflict,wrong.StatusCode);
+
+        var race=await Task.WhenAll(asking.PostAsJsonAsync(createUrl,request,ct),asking.PostAsJsonAsync(createUrl,request,ct));
+        JsonElement pending;
+        try
+        {
+            pending=await Assert.Single(race,r=>r.StatusCode==HttpStatusCode.OK).Content.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.Single(race,r=>r.StatusCode==HttpStatusCode.Conflict);
+        }
+        finally{foreach(var response in race)response.Dispose();}
+        var approvalId=pending.GetProperty("id").GetGuid();
+        Assert.Equal("Pending",pending.GetProperty("state").GetString());Assert.Equal("AwaitingApproval",pending.GetProperty("planState").GetString());
+        Assert.Equal(planVersion+1,pending.GetProperty("planVersion").GetInt64());
+        Assert.Equal(1L,pending.GetProperty("approvalVersion").GetInt64());
+        Assert.Equal(requester,pending.GetProperty("requesterId").GetGuid());Assert.Equal(creator,pending.GetProperty("creatorId").GetGuid());
+        Assert.Equal(ns,pending.GetProperty("namespaceId").GetGuid());Assert.Equal(hash,pending.GetProperty("contentHash").GetString());
+        Assert.Equal(64,pending.GetProperty("scopeHash").GetString()!.Length);
+        Assert.Equal(2,pending.GetProperty("scopeItems").GetArrayLength());
+        Assert.Equal(1,pending.GetProperty("eligible").GetInt32());
+        Assert.Single(pending.GetProperty("scopeItems").EnumerateArray(),x=>x.GetProperty("state").GetString()=="Pending");
+        Assert.Single(pending.GetProperty("scopeItems").EnumerateArray(),x=>x.GetProperty("state").GetString()=="Held");
+        var approvalUrl=$"/api/v1/bundle-approvals/{approvalId}";
+        var decideUrl=approvalUrl+"/decision";
+        var command=new{expectedPlanVersion=planVersion+1,expectedApprovalVersion=1L,contentHash=hash,decision="approve",reason="Independent exact scope review"};
+        using(var self=await asking.PostAsJsonAsync(decideUrl,command,ct))Assert.Equal(HttpStatusCode.Forbidden,self.StatusCode);
+        using(var self=await engine.PostAsJsonAsync(decideUrl,command,ct))Assert.Equal(HttpStatusCode.Forbidden,self.StatusCode);
+        using(var denied=await platform.GetAsync(approvalUrl,ct))Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+        using(var denied=await foreign.GetAsync(approvalUrl,ct))Assert.Equal(HttpStatusCode.NotFound,denied.StatusCode);
+        var review=await approving.GetFromJsonAsync<JsonElement>(approvalUrl,ct);
+        Assert.Equal(new[]{"approve","reject"},review.GetProperty("allowedActions").EnumerateArray().Select(x=>x.GetString()));
+        using(var stale=await approving.PostAsJsonAsync(decideUrl,new{expectedPlanVersion=planVersion+1,expectedApprovalVersion=2L,contentHash=hash,decision="approve",reason="Wrong version"},ct))
+            Assert.Equal(HttpStatusCode.Conflict,stale.StatusCode);
+        using(var approved=await approving.PostAsJsonAsync(decideUrl,command,ct))
+        {
+            Assert.Equal(HttpStatusCode.OK,approved.StatusCode);
+            var result=await approved.Content.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.Equal("Approved",result.GetProperty("state").GetString());Assert.Equal("Approved",result.GetProperty("planState").GetString());
+            Assert.Equal(planVersion+2,result.GetProperty("planVersion").GetInt64());Assert.Equal(2L,result.GetProperty("approvalVersion").GetInt64());
+            Assert.Equal(reviewer,result.GetProperty("reviewerId").GetGuid());Assert.Equal(hash,result.GetProperty("contentHash").GetString());
+            Assert.Equal(pending.GetProperty("scopeHash").GetString(),result.GetProperty("scopeHash").GetString());
+            Assert.Empty(result.GetProperty("allowedActions").EnumerateArray());
+        }
+        using(var v1=await approving.GetAsync($"/api/v1/approvals/{approvalId}",ct))Assert.Equal(HttpStatusCode.NotFound,v1.StatusCode);
+        var legacyList=await approving.GetFromJsonAsync<JsonElement>("/api/v1/approvals",ct);
+        Assert.Empty(legacyList.GetProperty("items").EnumerateArray());
+        using(var v1plan=await operating.GetAsync($"/api/v1/plans/{planId}",ct))
+            Assert.Equal(HttpStatusCode.NotFound,v1plan.StatusCode);
+        using(var v1start=await operating.PostAsJsonAsync($"/api/v1/plans/{planId}/start",new{expectedVersion=planVersion+2,reason="Not supported"},ct))
+            Assert.Equal(HttpStatusCode.Conflict,v1start.StatusCode);
+        var historical=await engine.GetFromJsonAsync<JsonElement>($"/api/v1/bundle-plans/{planId}",ct);
+        Assert.Equal("Approved",historical.GetProperty("state").GetString());Assert.Empty(historical.GetProperty("allowedActions").EnumerateArray());
+
+        var rejection=await RequestedAsync(await ValidatedAsync());
+        var rejectId=rejection.GetProperty("id").GetGuid();
+        using(var result=await approving.PostAsJsonAsync($"/api/v1/bundle-approvals/{rejectId}/decision",Decide(rejection,"reject"),ct))
+        {
+            Assert.Equal(HttpStatusCode.OK,result.StatusCode);
+            var rejected=await result.Content.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.Equal("Rejected",rejected.GetProperty("state").GetString());Assert.Equal("Rejected",rejected.GetProperty("planState").GetString());
+            Assert.Empty(rejected.GetProperty("allowedActions").EnumerateArray());
+        }
+        using(var retry=await approving.PostAsJsonAsync($"/api/v1/bundle-approvals/{rejectId}/decision",Decide(rejection,"approve"),ct))
+            Assert.Equal(HttpStatusCode.Conflict,retry.StatusCode);
+
+        var revoke=await RequestedAsync(await ValidatedAsync());
+        var revokeId=revoke.GetProperty("id").GetGuid();
+        using(var change=await managing.PostAsJsonAsync($"/api/v1/members/{reviewer}/role-changes",new{roles=new[]{"Auditor"},enabled=true,expectedVersion=1,reason="Synthetic current role revoke"},ct))
+            Assert.Equal(HttpStatusCode.OK,change.StatusCode);
+        using(var denied=await approving.PostAsJsonAsync($"/api/v1/bundle-approvals/{revokeId}/decision",Decide(revoke,"approve"),ct))
+            Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+        using(var change=await managing.PostAsJsonAsync($"/api/v1/members/{reviewer}/role-changes",new{roles=new[]{"Approver"},enabled=true,expectedVersion=2,reason="Synthetic current role restored"},ct))
+            Assert.Equal(HttpStatusCode.OK,change.StatusCode);
+
+        var staleApproval=await RequestedAsync(await ValidatedAsync());
+        var staleId=staleApproval.GetProperty("id").GetGuid();
+        await policyService.ActivateSyntheticAsync(stewardship,policy.Revision,200,"Synthetic changed policy",ct);
+        using(var stale=await approving.PostAsJsonAsync($"/api/v1/bundle-approvals/{staleId}/decision",Decide(staleApproval,"approve"),ct))
+            Assert.Equal(HttpStatusCode.Conflict,stale.StatusCode);
+        using(var stale=await approving.PostAsJsonAsync($"/api/v1/bundle-approvals/{staleId}/decision",Decide(staleApproval,"reject"),ct))
+            Assert.Equal(HttpStatusCode.Conflict,stale.StatusCode);
+        var staleDetail=await approving.GetFromJsonAsync<JsonElement>($"/api/v1/bundle-approvals/{staleId}",ct);
+        Assert.True(staleDetail.GetProperty("isStale").GetBoolean());Assert.Empty(staleDetail.GetProperty("allowedActions").EnumerateArray());
+        Assert.Equal("Pending",staleDetail.GetProperty("state").GetString());
+        Assert.Equal(4,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM review.approval WHERE tenant_id=@tenant",new{tenant}));
+        Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.target_effect WHERE tenant_id=@tenant",new{tenant}));
+        Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.write_attempt WHERE tenant_id=@tenant",new{tenant}));
+        Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.entity_link WHERE tenant_id=@tenant",new{tenant}));
+        await using var targetDb=new NpgsqlConnection(targetCs);await targetDb.OpenAsync(ct);
+        Assert.Equal(0,await targetDb.ExecuteScalarAsync<int>("SELECT count(*)::int FROM simulator.typed_effect_receipt"));
+
+        // --- ADR0051 Option B: Pre-dispatch same-scope renewal after expiry ---
+        // Restore policy rev 1? No, policy is now rev 2 (200); create a fresh plan under rev 2!
+        var policy2=(await policyService.GetCurrentAsync(stewardship,ct))!.Pin;
+        var mapping2=await PublishUnderPolicyAsync(snapshot.Id,policy2);
+        var planForRenewal=await ValidatedUnderPolicyAsync(snapshot.Id,policy2,mapping2);
+        var renewalReq=await RequestedAsync(planForRenewal);
+        var firstApprovalId=renewalReq.GetProperty("id").GetGuid();
+        using(var approveFirst=await approving.PostAsJsonAsync($"/api/v1/bundle-approvals/{firstApprovalId}/decision",Decide(renewalReq,"approve"),ct))
+            Assert.Equal(HttpStatusCode.OK,approveFirst.StatusCode);
+        var approvedPlanVersion=planForRenewal.GetProperty("version").GetInt64()+2;
+        var approvedHash=planForRenewal.GetProperty("contentHash").GetString()!;
+        // Non-expired Approved cannot be renewed (409).
+        using(var tooEarly=await asking.PostAsJsonAsync($"/api/v1/bundle-approvals/{firstApprovalId}/renewals",
+            new{expectedPlanVersion=approvedPlanVersion,expectedApprovalVersion=2L,contentHash=approvedHash,reason="Too early"},ct))
+            Assert.Equal(HttpStatusCode.Conflict,tooEarly.StatusCode);
+        // Simulate expiry of the Approved V2 approval (owner fixture update).
+        await owner.ExecuteAsync("UPDATE review.approval SET expires_at=clock_timestamp()-interval '1 minute' WHERE tenant_id=@tenant AND id=@firstApprovalId",
+            new{tenant,firstApprovalId});
+        var expiredDetail=await asking.GetFromJsonAsync<JsonElement>($"/api/v1/bundle-approvals/{firstApprovalId}",ct);
+        Assert.Contains("renew",expiredDetail.GetProperty("allowedActions").EnumerateArray().Select(x=>x.GetString()));
+        // Concurrent renewal race: exactly one winner!
+        var renewBody=new{expectedPlanVersion=approvedPlanVersion,expectedApprovalVersion=2L,contentHash=approvedHash,reason="ADR0051 unchanged pre-dispatch renewal"};
+        var renewRace=await Task.WhenAll(
+            asking.PostAsJsonAsync($"/api/v1/bundle-approvals/{firstApprovalId}/renewals",renewBody,ct),
+            asking.PostAsJsonAsync($"/api/v1/bundle-approvals/{firstApprovalId}/renewals",renewBody,ct));
+        JsonElement renewed;
+        try
+        {
+            renewed=await Assert.Single(renewRace,r=>r.StatusCode==HttpStatusCode.OK).Content.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.Single(renewRace,r=>r.StatusCode==HttpStatusCode.Conflict);
+        }
+        finally{foreach(var r in renewRace)r.Dispose();}
+        var renewedId=renewed.GetProperty("id").GetGuid();
+        Assert.NotEqual(firstApprovalId,renewedId);
+        Assert.Equal(firstApprovalId,renewed.GetProperty("supersedesApprovalId").GetGuid());
+        Assert.Equal("Pending",renewed.GetProperty("state").GetString());
+        Assert.Equal("AwaitingApproval",renewed.GetProperty("planState").GetString());
+        Assert.Equal(renewalReq.GetProperty("scopeHash").GetString(),renewed.GetProperty("scopeHash").GetString());
+        // Independent Approver approves the renewed scope; prior approval history remains intact.
+        using(var approveRenewed=await approving.PostAsJsonAsync($"/api/v1/bundle-approvals/{renewedId}/decision",Decide(renewed,"approve"),ct))
+        {
+            Assert.Equal(HttpStatusCode.OK,approveRenewed.StatusCode);
+            var body=await approveRenewed.Content.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.Equal("Approved",body.GetProperty("state").GetString());
+            Assert.Equal(firstApprovalId,body.GetProperty("supersedesApprovalId").GetGuid());
+        }
+        // Rejected approval veto: even if expired, Rejected can NEVER be renewed.
+        await owner.ExecuteAsync("UPDATE review.approval SET expires_at=clock_timestamp()-interval '1 minute' WHERE tenant_id=@tenant AND id=@rejectId",
+            new{tenant,rejectId});
+        using(var veto=await asking.PostAsJsonAsync($"/api/v1/bundle-approvals/{rejectId}/renewals",
+            new{expectedPlanVersion=rejection.GetProperty("planVersion").GetInt64()+1,expectedApprovalVersion=2L,
+                contentHash=rejection.GetProperty("contentHash").GetString(),reason="Attempt bypass veto"},ct))
+            Assert.Equal(HttpStatusCode.Conflict,veto.StatusCode);
+
+        // --- T05-B: Policy-change successor transfer ---
+        var predPlanId=planForRenewal.GetProperty("id").GetGuid();
+        var predItems=await engine.GetFromJsonAsync<JsonElement>($"/api/v1/bundle-plans/{predPlanId}/items",ct);
+        var pendingItemId=predItems.GetProperty("items").EnumerateArray().Single(x=>x.GetProperty("state").GetString()=="Pending").GetProperty("id").GetGuid();
+        var heldItemId=predItems.GetProperty("items").EnumerateArray().Single(x=>x.GetProperty("state").GetString()=="Held").GetProperty("id").GetGuid();
+        // Activate newer policy rev 3 and publish new mapping for unchanged sealed snapshot.
+        var policy3=(await policyService.ActivateSyntheticAsync(stewardship,policy2.Revision,300,"Synthetic policy rev 3",ct)).Pin;
+        var mapping3=await PublishUnderPolicyAsync(snapshot.Id,policy3);
+        var predDetail=await engine.GetFromJsonAsync<JsonElement>($"/api/v1/bundle-plans/{predPlanId}",ct);
+        var predVersion=predDetail.GetProperty("version").GetInt64();
+        var fp1=new string('1',64);var fp2=new string('2',64);var fp3=new string('3',64);
+        // Selecting a Held item is rejected (409).
+        using(var badSel=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{predPlanId}/successors",new
+        {
+            expectedPlanVersion=predVersion,requestFingerprint=fp1,selectedItemIds=new[]{heldItemId},
+            policyRevisionId=policy3.RevisionId,policyRevision=policy3.Revision,policyDigest=policy3.Digest,
+            mappings=new[]{new{snapshotId=snapshot.Id,mappingId=mapping3.Id,mappingVersion=mapping3.Version}},reason="Invalid held transfer"
+        },ct)) Assert.Equal(HttpStatusCode.Conflict,badSel.StatusCode);
+        // Transferring from a Rejected plan is denied (409).
+        var rejectedPlanId=rejection.GetProperty("planId").GetGuid();
+        var rejItems=await engine.GetFromJsonAsync<JsonElement>($"/api/v1/bundle-plans/{rejectedPlanId}/items",ct);
+        var rejPending=rejItems.GetProperty("items").EnumerateArray().Single(x=>x.GetProperty("state").GetString()=="Pending").GetProperty("id").GetGuid();
+        using(var badPred=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{rejectedPlanId}/successors",new
+        {
+            expectedPlanVersion=rejection.GetProperty("planVersion").GetInt64()+1,requestFingerprint=fp1,selectedItemIds=new[]{rejPending},
+            policyRevisionId=policy3.RevisionId,policyRevision=policy3.Revision,policyDigest=policy3.Digest,
+            mappings=new[]{new{snapshotId=snapshot.Id,mappingId=mapping3.Id,mappingVersion=mapping3.Version}},reason="Bypass rejected plan"
+        },ct)) Assert.Equal(HttpStatusCode.Conflict,badPred.StatusCode);
+        // Valid transfer of provably never-sent Pending item (201 Created).
+        var succRequest=new
+        {
+            expectedPlanVersion=predVersion,requestFingerprint=fp2,selectedItemIds=new[]{pendingItemId},
+            policyRevisionId=policy3.RevisionId,policyRevision=policy3.Revision,policyDigest=policy3.Digest,
+            mappings=new[]{new{snapshotId=snapshot.Id,mappingId=mapping3.Id,mappingVersion=mapping3.Version}},reason="Policy rev 3 successor"
+        };
+        Guid successorId;
+        using(var created=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{predPlanId}/successors",succRequest,ct))
+        {
+            Assert.Equal(HttpStatusCode.Created,created.StatusCode);
+            var succ=await created.Content.ReadFromJsonAsync<JsonElement>(ct);
+            successorId=succ.GetProperty("id").GetGuid();
+            Assert.Equal(predPlanId,succ.GetProperty("parentPlanId").GetGuid());
+            Assert.Equal("Draft",succ.GetProperty("state").GetString());
+        }
+        // Idempotent replay with exact same fingerprint returns 200 OK and same successorId.
+        using(var replay=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{predPlanId}/successors",succRequest,ct))
+        {
+            Assert.Equal(HttpStatusCode.OK,replay.StatusCode);
+            Assert.Equal(successorId,(await replay.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid());
+        }
+        // Fingerprint collision with different reason returns 409 Conflict.
+        using(var collision=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{predPlanId}/successors",new
+        {
+            expectedPlanVersion=predVersion,requestFingerprint=fp2,selectedItemIds=new[]{pendingItemId},
+            policyRevisionId=policy3.RevisionId,policyRevision=policy3.Revision,policyDigest=policy3.Digest,
+            mappings=new[]{new{snapshotId=snapshot.Id,mappingId=mapping3.Id,mappingVersion=mapping3.Version}},reason="Different reason"
+        },ct)) Assert.Equal(HttpStatusCode.Conflict,collision.StatusCode);
+        // Second transfer of already-transferred item with new fingerprint returns 409 Conflict.
+        using(var doubleTransfer=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{predPlanId}/successors",new
+        {
+            expectedPlanVersion=predVersion,requestFingerprint=fp3,selectedItemIds=new[]{pendingItemId},
+            policyRevisionId=policy3.RevisionId,policyRevision=policy3.Revision,policyDigest=policy3.Digest,
+            mappings=new[]{new{snapshotId=snapshot.Id,mappingId=mapping3.Id,mappingVersion=mapping3.Version}},reason="Double transfer"
+        },ct)) Assert.Equal(HttpStatusCode.Conflict,doubleTransfer.StatusCode);
+        // Predecessor item is now Transferred (non-dispatchable) while predecessor plan header remains intact.
+        Assert.Equal("Transferred",await owner.ExecuteScalarAsync<string>(
+            "SELECT state FROM execution.migration_item WHERE tenant_id=@tenant AND id=@pendingItemId",new{tenant,pendingItemId}));
+        // Validate successor plan: ONLY the 1 transferred row is materialized (not the unselected Held row!), rejected=0.
+        using(var valSucc=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{successorId}/validate",new{expectedVersion=1L},ct))
+        {
+            Assert.Equal(HttpStatusCode.OK,valSucc.StatusCode);
+            var validatedSucc=await valSucc.Content.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.Equal(1,validatedSucc.GetProperty("total").GetInt32());
+            Assert.Equal(1,validatedSucc.GetProperty("eligible").GetInt32());
+            Assert.Equal(0,validatedSucc.GetProperty("held").GetInt32());
+            Assert.Equal(0,validatedSucc.GetProperty("rejected").GetInt32());
+            // Fresh independent approval on successor!
+            var succApproval=await RequestedAsync(validatedSucc);
+            using(var appSucc=await approving.PostAsJsonAsync($"/api/v1/bundle-approvals/{succApproval.GetProperty("id").GetGuid()}/decision",
+                Decide(succApproval,"approve"),ct))
+                Assert.Equal(HttpStatusCode.OK,appSucc.StatusCode);
+        }
+        // Record threshold high-risk check: policy3 has threshold=300 (eligible=1 <= 300 => false).
+        // Activate policy rev 4 with threshold=1 and test a 2-eligible-row bundle => exceedsRecordThreshold=true.
+        var policy4=(await policyService.ActivateSyntheticAsync(stewardship,policy3.Revision,1,"Synthetic low threshold policy",ct)).Pin;
+        var twoRowSnap=await ImportTwoValidAsync();
+        var twoRowMap=await PublishUnderPolicyAsync(twoRowSnap.Id,policy4);
+        var twoRowPlan=await ValidatedUnderPolicyAsync(twoRowSnap.Id,policy4,twoRowMap,expectedEligible:2);
+        var highRiskReq=await RequestedAsync(twoRowPlan);
+        Assert.Equal(1,highRiskReq.GetProperty("recordThreshold").GetInt32());
+        Assert.True(highRiskReq.GetProperty("exceedsRecordThreshold").GetBoolean());
+        var highRiskId=highRiskReq.GetProperty("id").GetGuid();
+        var highRiskPlanId=twoRowPlan.GetProperty("id").GetGuid();
+        using(var approveHr=await approving.PostAsJsonAsync($"/api/v1/bundle-approvals/{highRiskId}/decision",Decide(highRiskReq,"approve"),ct))
+            Assert.Equal(HttpStatusCode.OK,approveHr.StatusCode);
+
+        // --- Raw coaequo_app SQL guard checks for migration 015 ---
+        await using (var raw=new NpgsqlConnection(fixture.Owner))
+        {
+            await raw.OpenAsync(ct);
+            async Task AssertRawDeniedAsync(string sql,object param,string expectedSqlState,string? expectedMessage=null)
+            {
+                await using var tx=await raw.BeginTransactionAsync(ct);
+                await raw.ExecuteAsync("SET LOCAL ROLE coaequo_app",transaction:tx);
+                await raw.ExecuteScalarAsync("SELECT set_config('coaequo.tenant_id',CAST(@tenant AS text),true)",new{tenant},tx);
+                var ex=await Assert.ThrowsAsync<PostgresException>(()=>raw.ExecuteAsync(sql,param,tx));
+                Assert.Equal(expectedSqlState,ex.SqlState);
+                if(expectedMessage is not null) Assert.Equal(expectedMessage,ex.MessageText);
+                await tx.RollbackAsync(ct);
+            }
+            // Immutable scope/item/transfer metadata cannot be updated or deleted by coaequo_app (privilege + trigger defense-in-depth).
+            await AssertRawDeniedAsync("UPDATE review.bundle_approval_scope SET eligible=99 WHERE tenant_id=@tenant AND approval_id=@id",
+                new{tenant,id=highRiskId},PostgresErrorCodes.InsufficientPrivilege);
+            await AssertRawDeniedAsync("DELETE FROM review.bundle_approval_item WHERE tenant_id=@tenant AND approval_id=@id",
+                new{tenant,id=highRiskId},PostgresErrorCodes.InsufficientPrivilege);
+            await AssertRawDeniedAsync("DELETE FROM execution.bundle_plan_transfer WHERE tenant_id=@tenant AND successor_plan_id=@successorId",
+                new{tenant,successorId},PostgresErrorCodes.InsufficientPrivilege);
+            await AssertRawDeniedAsync("DELETE FROM execution.bundle_item_transfer WHERE tenant_id=@tenant AND predecessor_item_id=@pendingItemId",
+                new{tenant,pendingItemId},PostgresErrorCodes.InsufficientPrivilege);
+            // V2 Approved plan cannot be started/scheduled or have started_by set in 015.
+            await AssertRawDeniedAsync("UPDATE execution.migration_plan SET state='Scheduled',version=version+1 WHERE tenant_id=@tenant AND id=@highRiskPlanId",
+                new{tenant,highRiskPlanId},PostgresErrorCodes.CheckViolation);
+            await AssertRawDeniedAsync("UPDATE execution.migration_plan SET started_by=@oper,version=version+1 WHERE tenant_id=@tenant AND id=@highRiskPlanId",
+                new{tenant,highRiskPlanId,oper},"55000","bundle_plan_scope_immutable");
+            // V2 Approved plan item cannot receive a target_effect in 015.
+            var hrItem=await owner.ExecuteScalarAsync<Guid>("SELECT id FROM execution.migration_item WHERE tenant_id=@tenant AND plan_id=@highRiskPlanId LIMIT 1",new{tenant,highRiskPlanId});
+            await AssertRawDeniedAsync("""
+                INSERT INTO execution.target_effect(tenant_id,id,namespace_id,entity,identity,item_id,effect_key,payload_digest,operation,state,approval_id)
+                VALUES(@tenant,@eid,@ns,'course','000042|02',@hrItem,@k,@d,'create','Sending',@highRiskId)
+                """,new{tenant,eid=Guid.NewGuid(),ns,hrItem,k=new string('e',64),d=new string('f',64),highRiskId},
+                PostgresErrorCodes.CheckViolation,"v2_dispatch_not_enabled");
+            // Rejected V2 approval cannot be renewed directly via raw SQL.
+            await AssertRawDeniedAsync("""
+                INSERT INTO review.approval(tenant_id,id,plan_id,approval_shape,requester_id,request_reason,content_hash,state,expires_at,
+                  supersedes_approval_id,remaining_pending,already_applied)
+                VALUES(@tenant,@id,@rejectedPlanId,2,@requester,'Raw bypass',@h,'Pending',clock_timestamp()+interval '1 hour',@rejectId,1,0)
+                """,new{tenant,id=Guid.NewGuid(),rejectedPlanId,requester,h=rejection.GetProperty("contentHash").GetString(),rejectId},
+                PostgresErrorCodes.CheckViolation,"v2_approval_renewal_invalid");
+            // Transferred predecessor item cannot re-enter Pending via raw SQL.
+            await AssertRawDeniedAsync("UPDATE execution.migration_item SET state='Pending' WHERE tenant_id=@tenant AND id=@pendingItemId",
+                new{tenant,pendingItemId},"55000","bundle_item_immutable");
+        }
+
+        // Zero target effects, attempts, links, or simulator receipts across all initial, renewed, and successor approvals.
+        Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.target_effect WHERE tenant_id=@tenant",new{tenant}));
+        Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.write_attempt WHERE tenant_id=@tenant",new{tenant}));
+        Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.entity_link WHERE tenant_id=@tenant",new{tenant}));
+        Assert.Equal(0,await targetDb.ExecuteScalarAsync<int>("SELECT count(*)::int FROM simulator.typed_effect_receipt"));
+
+        async Task<SnapshotView> ImportTwoValidAsync()
+        {
+            using var create=await engine.PostAsJsonAsync("/api/v1/connections",new{name="Synthetic two courses",kind="CsvSource",sourceSystem="LegacyTms",entityKind="course"},ct);
+            Assert.Equal(HttpStatusCode.Created,create.StatusCode);
+            var source=(await create.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
+            using var form=new MultipartFormDataContent();
+            form.Add(new StringContent("Synthetic threshold courses"),"datasetName");form.Add(new StringContent(source.ToString()),"sourceConnectionId");
+            form.Add(new StringContent("utf-8"),"encoding");form.Add(new StringContent(","),"delimiter");form.Add(new StringContent("true"),"hasHeader");
+            form.Add(new StringContent("tms_id,course_code,course_revision,title,source_version\nC10,000051,01,Course One,4\nC11,000052,01,Course Two,4\n",Encoding.UTF8,"text/csv"),"file","fixture2.csv");
+            using var response=await engine.PostAsync("/api/v1/datasets/imports",form,ct);
+            Assert.Equal(HttpStatusCode.Accepted,response.StatusCode);
+            var snap=(await response.Content.ReadFromJsonAsync<SnapshotView>(ct))!;
+            Assert.True(await worker.ProcessOneAsync(tenant,ct));return snap;
+        }
+        async Task<(Guid Id,long Version)> PublishUnderPolicyAsync(Guid snapshotId,Coaequo.Modules.Review.Contracts.PolicyRevisionRef p)
+        {
+            using var create=await engine.PostAsJsonAsync("/api/v1/typed-mappings",new{snapshotId,name="Synthetic course map rev "+p.Revision,expectedPolicy=p},ct);
+            Assert.Equal(HttpStatusCode.Created,create.StatusCode);
+            var id=(await create.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();long rev=1;
+            foreach(var field in new[]{"courseCode","courseRevision","title"})
+            {
+                using var accepted=await engine.PostAsJsonAsync($"/api/v1/typed-mappings/{id}/decisions",new{targetField=field,decision="Accept",expectedVersion=rev,reason="Review exact rule"},ct);
+                Assert.Equal(HttpStatusCode.OK,accepted.StatusCode);rev++;
+            }
+            using var published=await engine.PostAsJsonAsync($"/api/v1/typed-mappings/{id}/publish",new{expectedVersion=rev,expectedPolicy=p,reason="Reviewed map"},ct);
+            Assert.Equal(HttpStatusCode.OK,published.StatusCode);
+            return(id,(await published.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("publishedVersion").GetInt64());
+        }
+        async Task<JsonElement> ValidatedUnderPolicyAsync(Guid snapId,Coaequo.Modules.Review.Contracts.PolicyRevisionRef p,(Guid Id,long Version) map,int expectedEligible=1)
+        {
+            using var create=await engine.PostAsJsonAsync("/api/v1/bundle-plans",new{targetConnectionId=targetId,policyRevisionId=p.RevisionId,
+                policyRevision=p.Revision,policyDigest=p.Digest,members=new[]{new{snapshotId=snapId,mappingId=map.Id,mappingVersion=map.Version}}},ct);
+            Assert.Equal(HttpStatusCode.Created,create.StatusCode);
+            var draft=await create.Content.ReadFromJsonAsync<JsonElement>(ct);var id=draft.GetProperty("id").GetGuid();
+            using var validated=await engine.PostAsJsonAsync($"/api/v1/bundle-plans/{id}/validate",new{expectedVersion=draft.GetProperty("version").GetInt64()},ct);
+            Assert.Equal(HttpStatusCode.OK,validated.StatusCode);
+            var result=await validated.Content.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.Equal(expectedEligible,result.GetProperty("eligible").GetInt32());return result;
+        }
+
+        HttpClient Client(string label,bool csrf=true)
+        {
+            var c=api.CreateClient();c.DefaultRequestHeaders.Add("X-Approval-Fixture",label);
+            if(csrf)c.DefaultRequestHeaders.Add("X-CSRF-Token",ApprovalAuth.Token);return c;
+        }
+        async Task<SnapshotView> ImportAsync()
+        {
+            using var create=await engine.PostAsJsonAsync("/api/v1/connections",new{name="Synthetic courses",kind="CsvSource",sourceSystem="LegacyTms",entityKind="course"},ct);
+            Assert.Equal(HttpStatusCode.Created,create.StatusCode);
+            var source=(await create.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
+            using var form=new MultipartFormDataContent();
+            form.Add(new StringContent("Synthetic approval courses"),"datasetName");form.Add(new StringContent(source.ToString()),"sourceConnectionId");
+            form.Add(new StringContent("utf-8"),"encoding");form.Add(new StringContent(","),"delimiter");form.Add(new StringContent("true"),"hasHeader");
+            form.Add(new StringContent("tms_id,course_code,course_revision,title,source_version\nC1,000042,02,Synthetic course,4\nC2,??,03,Synthetic unresolved,4\n",Encoding.UTF8,"text/csv"),"file","fixture.csv");
+            using var response=await engine.PostAsync("/api/v1/datasets/imports",form,ct);
+            Assert.Equal(HttpStatusCode.Accepted,response.StatusCode);
+            var snap=(await response.Content.ReadFromJsonAsync<SnapshotView>(ct))!;
+            Assert.True(await worker.ProcessOneAsync(tenant,ct));return snap;
+        }
+        async Task<(Guid Id,long Version)> PublishAsync(Guid snapshotId)
+        {
+            using var create=await engine.PostAsJsonAsync("/api/v1/typed-mappings",new{snapshotId,name="Synthetic reviewed course map",expectedPolicy=policy},ct);
+            Assert.Equal(HttpStatusCode.Created,create.StatusCode);
+            var id=(await create.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();long rev=1;
+            foreach(var field in new[]{"courseCode","courseRevision","title"})
+            {
+                using var accepted=await engine.PostAsJsonAsync($"/api/v1/typed-mappings/{id}/decisions",new{targetField=field,decision="Accept",expectedVersion=rev,reason="Review exact rule"},ct);
+                Assert.Equal(HttpStatusCode.OK,accepted.StatusCode);rev++;
+            }
+            using var published=await engine.PostAsJsonAsync($"/api/v1/typed-mappings/{id}/publish",new{expectedVersion=rev,expectedPolicy=policy,reason="Reviewed map"},ct);
+            Assert.Equal(HttpStatusCode.OK,published.StatusCode);
+            return(id,(await published.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("publishedVersion").GetInt64());
+        }
+        async Task<JsonElement> ValidatedAsync()
+        {
+            using var create=await engine.PostAsJsonAsync("/api/v1/bundle-plans",new{targetConnectionId=targetId,policyRevisionId=policy.RevisionId,
+                policyRevision=policy.Revision,policyDigest=policy.Digest,members=new[]{new{snapshotId=snapshot.Id,mappingId=mapping.Id,mappingVersion=mapping.Version}}},ct);
+            Assert.Equal(HttpStatusCode.Created,create.StatusCode);
+            var draft=await create.Content.ReadFromJsonAsync<JsonElement>(ct);var id=draft.GetProperty("id").GetGuid();
+            using var validated=await engine.PostAsJsonAsync($"/api/v1/bundle-plans/{id}/validate",new{expectedVersion=draft.GetProperty("version").GetInt64()},ct);
+            Assert.Equal(HttpStatusCode.OK,validated.StatusCode);
+            var result=await validated.Content.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.Equal(1,result.GetProperty("eligible").GetInt32());return result;
+        }
+        async Task<JsonElement> RequestedAsync(JsonElement current)
+        {
+            using var result=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{current.GetProperty("id").GetGuid()}/approval-requests",
+                new{expectedPlanVersion=current.GetProperty("version").GetInt64(),contentHash=current.GetProperty("contentHash").GetString(),reason="Reviewed exact scope"},ct);
+            Assert.Equal(HttpStatusCode.OK,result.StatusCode);return await result.Content.ReadFromJsonAsync<JsonElement>(ct);
+        }
+        static object Decide(JsonElement approval,string decision)=>new{expectedPlanVersion=approval.GetProperty("planVersion").GetInt64(),
+            expectedApprovalVersion=approval.GetProperty("approvalVersion").GetInt64(),contentHash=approval.GetProperty("contentHash").GetString(),decision,reason="Independent synthetic decision"};
+    }
+
+    [Fact]
+    public async Task Live_browser_full_T05_approval_and_ADR0051_renewal_e2e()
+    {
+        var webRoot=Environment.GetEnvironmentVariable("COAEQUO_T05_WEBROOT");
+        if(string.IsNullOrWhiteSpace(webRoot) || !Directory.Exists(webRoot)) return;
+        var ct=TestContext.Current.CancellationToken;
+        var tenant=fixture.TenantA; var creator=fixture.ActorA; var requester=Guid.NewGuid();
+        var reviewer=Guid.NewGuid(); var steward=Guid.NewGuid(); var admin=Guid.NewGuid(); var oper=Guid.NewGuid();
+        await using var owner=new NpgsqlConnection(fixture.Owner);await owner.OpenAsync(ct);
+        await owner.ExecuteAsync("""
+            INSERT INTO access.account(id,issuer,subject,display_name)
+            VALUES(@requester,'e2e-fixture',@requester::text,'E2E Requester'),(@reviewer,'e2e-fixture',@reviewer::text,'E2E Reviewer'),
+              (@steward,'e2e-fixture',@steward::text,'E2E Steward'),(@admin,'e2e-fixture',@admin::text,'E2E Admin'),
+              (@oper,'e2e-fixture',@oper::text,'E2E Operator');
+            UPDATE access.membership SET roles=ARRAY['Engineer','Approver'] WHERE tenant_id=@tenant AND actor_id=@creator;
+            INSERT INTO access.membership(tenant_id,actor_id,display_name,roles)
+            VALUES(@tenant,@requester,'E2E Requester',ARRAY['Engineer','Approver']),(@tenant,@reviewer,'E2E Reviewer',ARRAY['Approver']),
+              (@tenant,@steward,'E2E Steward',ARRAY['Steward']),(@tenant,@admin,'E2E Admin',ARRAY['TenantAdmin']),
+              (@tenant,@oper,'E2E Operator',ARRAY['Operator']);
+            """,new{tenant,creator,requester,reviewer,steward,admin,oper});
+        var stewardship=new CurrentScope(steward,tenant,"E2E Steward","Tenant A",["Steward"],false,"test");
+        var policyService=new BusinessPolicyService(fixture.Store);
+        var existingPolicy=await policyService.GetCurrentAsync(stewardship,ct);
+        var policy=(await policyService.ActivateSyntheticAsync(stewardship,existingPolicy?.Revision??0,100,"E2E synthetic policy",ct)).Pin;
+
+        var simDbName="simulator_t05_e2e_"+Guid.NewGuid().ToString("N")[..8];
+        await owner.ExecuteAsync($"CREATE DATABASE {simDbName}");
+        var targetCs=new NpgsqlConnectionStringBuilder(fixture.Owner){Database=simDbName}.ConnectionString;
+        var ns=Guid.NewGuid();const string alias="primary";const string token="synthetic-e2e-target-token";
+        using var simulatorRoot=new WebApplicationFactory<SimulatorMarker>();
+        using var simulator=simulatorRoot.WithWebHostBuilder(b=>
+        {
+            b.UseEnvironment("Testing");
+            b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(new Dictionary<string,string?>
+            {
+                ["TargetSimulator:ConnectionString"]=targetCs,
+                ["TargetSimulator:Namespaces:primary:AccessToken"]=token,
+                ["TargetSimulator:Namespaces:primary:PhysicalNamespaceId"]=ns.ToString()
+            }));
+        });
+        var config=fixture.Config.AsEnumerable().ToDictionary(x=>x.Key,x=>x.Value);
+        config["Coaequo:Targets:BaseAddress"]="http://localhost/";
+        var prefix=$"Coaequo:Targets:Tenants:{tenant:D}:{alias}:";
+        config[prefix+"Route"]=alias;config[prefix+"AccessToken"]=token;config[prefix+"CanonicalNamespaceId"]=ns.ToString();
+        using var root=new WebApplicationFactory<ApiMarker>();
+        using var api=root.WithWebHostBuilder(b=>
+        {
+            b.UseEnvironment("Testing");
+            b.UseWebRoot(webRoot);
+            b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(config));
+            b.ConfigureTestServices(services=>
+            {
+                services.AddSingleton(new Actors(tenant,creator,requester,reviewer,steward,admin,oper,fixture.TenantB,fixture.ActorB));
+                services.AddAuthentication(o=>o.DefaultAuthenticateScheme=ApprovalAuth.Scheme)
+                    .AddScheme<AuthenticationSchemeOptions,ApprovalAuth>(ApprovalAuth.Scheme,_=>{});
+                services.AddHttpClient("coaequo-local-simulator").ConfigurePrimaryHttpMessageHandler(()=>simulator.Server.CreateHandler());
+            });
+        });
+        api.UseKestrel(0);
+        api.StartServer();
+        var stackUrl=api.ClientOptions.BaseAddress.ToString().TrimEnd('/');
+
+        using var engine=api.CreateClient();engine.DefaultRequestHeaders.Add("X-Approval-Fixture","creator");engine.DefaultRequestHeaders.Add("X-CSRF-Token",ApprovalAuth.Token);
+        using var asking=api.CreateClient();asking.DefaultRequestHeaders.Add("X-Approval-Fixture","requester");asking.DefaultRequestHeaders.Add("X-CSRF-Token",ApprovalAuth.Token);
+        using var approving=api.CreateClient();approving.DefaultRequestHeaders.Add("X-Approval-Fixture","reviewer");approving.DefaultRequestHeaders.Add("X-CSRF-Token",ApprovalAuth.Token);
+        var worker=new ImportJobHandler(fixture.Store,fixture.Objects,fixture.Limits);
+
+        using var srcConn=await engine.PostAsJsonAsync("/api/v1/connections",new{name="E2E courses "+simDbName,kind="CsvSource",sourceSystem="LegacyTms",entityKind="course"},ct);
+        Assert.Equal(HttpStatusCode.Created,srcConn.StatusCode);
+        var sourceId=(await srcConn.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
+        using var form=new MultipartFormDataContent();
+        form.Add(new StringContent("E2E approval courses "+simDbName),"datasetName");form.Add(new StringContent(sourceId.ToString()),"sourceConnectionId");
+        form.Add(new StringContent("utf-8"),"encoding");form.Add(new StringContent(","),"delimiter");form.Add(new StringContent("true"),"hasHeader");
+        form.Add(new StringContent("tms_id,course_code,course_revision,title,source_version\nC1,000042,02,E2E Course,4\nC2,??,03,E2E Held,4\n",Encoding.UTF8,"text/csv"),"file","e2e.csv");
+        using var imp=await engine.PostAsync("/api/v1/datasets/imports",form,ct);
+        Assert.Equal(HttpStatusCode.Accepted,imp.StatusCode);
+        var snap=(await imp.Content.ReadFromJsonAsync<SnapshotView>(ct))!;
+        Assert.True(await worker.ProcessOneAsync(tenant,ct));
+
+        using var mapCreate=await engine.PostAsJsonAsync("/api/v1/typed-mappings",new{snapshotId=snap.Id,name="E2E map "+simDbName,expectedPolicy=policy},ct);
+        Assert.Equal(HttpStatusCode.Created,mapCreate.StatusCode);
+        var mapId=(await mapCreate.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();long rev=1;
+        foreach(var f in new[]{"courseCode","courseRevision","title"})
+        {
+            using var dec=await engine.PostAsJsonAsync($"/api/v1/typed-mappings/{mapId}/decisions",new{targetField=f,decision="Accept",expectedVersion=rev,reason="E2E rule"},ct);
+            Assert.Equal(HttpStatusCode.OK,dec.StatusCode);rev++;
+        }
+        using var pub=await engine.PostAsJsonAsync($"/api/v1/typed-mappings/{mapId}/publish",new{expectedVersion=rev,expectedPolicy=policy,reason="E2E publish"},ct);
+        Assert.Equal(HttpStatusCode.OK,pub.StatusCode);
+        var mapVer=(await pub.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("publishedVersion").GetInt64();
+
+        using var tgtConn=await engine.PostAsJsonAsync("/api/v1/connections",new{name="E2E target "+simDbName,kind="LearnerSimulator",targetNamespace=alias},ct);
+        Assert.Equal(HttpStatusCode.Created,tgtConn.StatusCode);
+        var tgtId=(await tgtConn.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();
+
+        async Task<JsonElement> MakeValidatedPlanAsync()
+        {
+            using var c=await engine.PostAsJsonAsync("/api/v1/bundle-plans",new{targetConnectionId=tgtId,policyRevisionId=policy.RevisionId,
+                policyRevision=policy.Revision,policyDigest=policy.Digest,members=new[]{new{snapshotId=snap.Id,mappingId=mapId,mappingVersion=mapVer}}},ct);
+            Assert.Equal(HttpStatusCode.Created,c.StatusCode);
+            var d=await c.Content.ReadFromJsonAsync<JsonElement>(ct);var id=d.GetProperty("id").GetGuid();
+            using var v=await engine.PostAsJsonAsync($"/api/v1/bundle-plans/{id}/validate",new{expectedVersion=d.GetProperty("version").GetInt64()},ct);
+            Assert.Equal(HttpStatusCode.OK,v.StatusCode);
+            return await v.Content.ReadFromJsonAsync<JsonElement>(ct);
+        }
+
+        // Plan 1: Validated, ready for browser Engineer -> Approver approval flow.
+        var plan1=await MakeValidatedPlanAsync();
+        var plan1Id=plan1.GetProperty("id").GetGuid();
+
+        // Plan 2: Approved then expired, ready for browser ADR0051 renewal -> Approver flow.
+        var plan2=await MakeValidatedPlanAsync();
+        using var req2=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{plan2.GetProperty("id").GetGuid()}/approval-requests",
+            new{expectedPlanVersion=plan2.GetProperty("version").GetInt64(),contentHash=plan2.GetProperty("contentHash").GetString(),reason="E2E pre-expired"},ct);
+        Assert.Equal(HttpStatusCode.OK,req2.StatusCode);
+        var app2=await req2.Content.ReadFromJsonAsync<JsonElement>(ct);
+        var expiredId=app2.GetProperty("id").GetGuid();
+        using var dec2=await approving.PostAsJsonAsync($"/api/v1/bundle-approvals/{expiredId}/decision",
+            new{expectedPlanVersion=app2.GetProperty("planVersion").GetInt64(),expectedApprovalVersion=app2.GetProperty("approvalVersion").GetInt64(),
+                contentHash=app2.GetProperty("contentHash").GetString(),decision="approve",reason="E2E initial approve"},ct);
+        Assert.Equal(HttpStatusCode.OK,dec2.StatusCode);
+        await owner.ExecuteAsync("UPDATE review.approval SET expires_at=clock_timestamp()-interval '1 minute' WHERE tenant_id=@tenant AND id=@expiredId",new{tenant,expiredId});
+
+        // Invoke real Playwright browser against live Kestrel API serving the production Angular SPA.
+        var repoRoot=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","..","..","..",".."));
+        var browserDir=Path.Combine(repoRoot,"tests","browser");
+        var psi=new System.Diagnostics.ProcessStartInfo("node",
+            "node_modules/@playwright/test/cli.js test bundle-approval.stack.spec.ts --config=../../artifacts/typed-ui-run/playwright.config.ts --project=chromium-stack --workers=1 --timeout=30000")
+        {
+            WorkingDirectory=browserDir,RedirectStandardOutput=true,RedirectStandardError=true,UseShellExecute=false
+        };
+        psi.Environment["COAEQUO_STACK_URL"]=stackUrl;
+        psi.Environment["COAEQUO_T05_PLAN_ID"]=plan1Id.ToString("D");
+        psi.Environment["COAEQUO_T05_EXPIRED_APPROVAL_ID"]=expiredId.ToString("D");
+        using var proc=System.Diagnostics.Process.Start(psi)!;
+        var stdout=await proc.StandardOutput.ReadToEndAsync(ct);
+        var stderr=await proc.StandardError.ReadToEndAsync(ct);
+        await proc.WaitForExitAsync(ct);
+        Assert.True(proc.ExitCode==0,$"Playwright live E2E failed (exit {proc.ExitCode}):\n{stdout}\n{stderr}");
+
+        // Verify zero V2 target effects/attempts/links/receipts after full live-browser E2E!
+        Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.target_effect WHERE tenant_id=@tenant",new{tenant}));
+        Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.write_attempt WHERE tenant_id=@tenant",new{tenant}));
+        Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.entity_link WHERE tenant_id=@tenant",new{tenant}));
+        await using var targetDb=new NpgsqlConnection(targetCs);await targetDb.OpenAsync(ct);
+        Assert.Equal(0,await targetDb.ExecuteScalarAsync<int>("SELECT count(*)::int FROM simulator.typed_effect_receipt"));
+    }
+
+    public sealed record Actors(Guid Tenant,Guid Creator,Guid Requester,Guid Reviewer,Guid Steward,Guid Admin,Guid Operator,Guid ForeignTenant,Guid Foreign);
+    public sealed class ApprovalAuth(IOptionsMonitor<AuthenticationSchemeOptions> options,ILoggerFactory logger,UrlEncoder encoder,Actors actors)
+        :AuthenticationHandler<AuthenticationSchemeOptions>(options,logger,encoder)
+    {
+        public new const string Scheme="bundle-approval-synthetic-fixture";
+        public const string Token="synthetic-bundle-approval-csrf";
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            var label=Request.Headers["X-Approval-Fixture"].ToString();
+            var (actor,tenant,roles)=label switch
+            {
+                "creator"=>(actors.Creator,actors.Tenant,new[]{"Engineer","Approver"}),
+                "requester"=>(actors.Requester,actors.Tenant,new[]{"Engineer","Approver"}),
+                "reviewer"=>(actors.Reviewer,actors.Tenant,new[]{"Approver"}),
+                "admin"=>(actors.Admin,actors.Tenant,new[]{"TenantAdmin"}),
+                "operator"=>(actors.Operator,actors.Tenant,new[]{"Operator"}),
+                "foreign"=>(actors.Foreign,actors.ForeignTenant,new[]{"Engineer"}),
+                "platform"=>(actors.Steward,Guid.Empty,new[]{"PlatformAdmin"}),
+                _=>(Guid.Empty,Guid.Empty,Array.Empty<string>())
+            };
+            if(actor==Guid.Empty)return Task.FromResult(AuthenticateResult.NoResult());
+            List<Claim> claims=[new("actor_id",actor.ToString()),new(ClaimTypes.Name,label),new("csrf",Token)];
+            claims.AddRange(roles.Select(role=>new Claim(ClaimTypes.Role,role)));
+            if(tenant==Guid.Empty)claims.Add(new("platform","true"));else claims.Add(new("tenant_id",tenant.ToString()));
+            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(claims,Scheme)),Scheme)));
+        }
+    }
+}

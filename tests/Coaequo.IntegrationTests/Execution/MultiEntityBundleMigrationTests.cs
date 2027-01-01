@@ -1,5 +1,6 @@
 using Coaequo.Modules.Execution.Infrastructure;
 using Coaequo.Modules.Infrastructure.Persistence;
+using Coaequo.Modules.Review.Infrastructure;
 using Dapper;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -84,7 +85,7 @@ public sealed class MultiEntityBundleMigrationTests
         Assert.False(await store.ReadyAsync(ct)); // 010 alone does not provide the new schema.
         // Privileged staged V2 fixtures below deliberately exercise the historical 011 gate only.
         // The separate latest row upgrades a populated, normal V1 database all the way forward.
-        var migration=latest?DependencyScopeMigration.Id:MultiEntityBundleMigration.Id;
+        var migration=latest?BundleApprovalScopeMigration.Id:MultiEntityBundleMigration.Id;
         await db.GetService<IMigrator>().MigrateAsync(migration,ct);
         await db.GetService<IMigrator>().MigrateAsync(migration,ct);
         Assert.Equal(latest,await store.ReadyAsync(ct));
@@ -114,6 +115,9 @@ public sealed class MultiEntityBundleMigrationTests
         if(latest)
         {
             Assert.Contains(DependencyScopeMigration.Id,await db.Database.GetAppliedMigrationsAsync(ct));
+            Assert.Contains(BundleApprovalScopeMigration.Id,await db.Database.GetAppliedMigrationsAsync(ct));
+            Assert.Equal(1,await owner.ExecuteScalarAsync<int>("SELECT approval_shape FROM review.approval WHERE tenant_id=@tenant AND id=@original",args));
+            Assert.Equal(1,await owner.ExecuteScalarAsync<int>("SELECT approval_shape FROM review.approval WHERE tenant_id=@tenant AND id=@renewal",args));
             Assert.Equal(args.hash,await owner.ExecuteScalarAsync<string>("SELECT content_hash FROM mapping.mapping_version WHERE tenant_id=@tenant AND mapping_id=@mapping AND mapping_shape=1 AND policy_version=3",args));
             Assert.Equal(3L,await owner.ExecuteScalarAsync<long>("SELECT policy_version FROM execution.migration_plan WHERE tenant_id=@tenant AND id=@plan AND plan_shape=1",args));
             return;

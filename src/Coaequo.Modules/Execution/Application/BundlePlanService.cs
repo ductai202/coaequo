@@ -68,6 +68,7 @@ public sealed class BundlePlanService(Store store,ISnapshotReader snapshots,IBun
         ScopeAuthorization.DemandTenant(scope,"Engineer");
         if(expectedVersion<=0 || expectedVersion==long.MaxValue)throw new ScopeException("bundle_request_invalid",400);
         BundleHeader h; MemberMaterial[] materials; BusinessPolicyRevision policy;
+        HashSet<(Guid SnapshotId,long RowNumber)>? transferredRows;
         var token=Guid.CreateVersion7();
         await using(var claim=await MutationScopeAsync(scope,ct))
         {
@@ -76,6 +77,7 @@ public sealed class BundlePlanService(Store store,ISnapshotReader snapshots,IBun
                 throw new ScopeException("bundle_plan_changed",409);
             policy=await PolicyAsync(claim,h.Policy,ct);
             materials=await CurrentMaterialsAsync(claim,h,policy.Pin,ct);
+            transferredRows=await BundleRepository.TransferredRowsAsync(claim,h,ct);
             var changed=await claim.Connection.ExecuteAsync(BundleRepository.Sql(claim,"""
                 UPDATE execution.migration_plan SET state='Validating',version=version+1,validation_token=@token,
                     validation_actor_id=@actor,updated_at=clock_timestamp()
@@ -96,7 +98,7 @@ public sealed class BundlePlanService(Store store,ISnapshotReader snapshots,IBun
             // Complete bounded pages; no sample/truncated source or evidence query is represented as verified.
             await ReadCompleteRowsAsync(scope,materials,bounded);
             var engine=new BundleValidationEngine(target,links,conflicts);
-            var items=await engine.BuildAsync(scope,h,policy,materials,bounded);
+            var items=await engine.BuildAsync(scope,h,policy,materials,bounded,transferredRows:transferredRows);
             // Re-read capabilities immediately before the final local locks. Not a remote fence.
             if(!h.Matches(await target.GetCapabilityAsync(scope.TenantId.Value,h.Alias,bounded)))
                 throw new ScopeException("bundle_scope_changed",409);
@@ -163,33 +165,40 @@ public sealed class BundlePlanService(Store store,ISnapshotReader snapshots,IBun
     }
     /// <summary>Trusted bounded semantic recomputation. No case creation, receipts, effect, or target mutation.
     /// A valid observation is not a reservation or a durable dispatch proof.</summary>
-    public async Task<BundleValidationPin?> VerifyAsync(CurrentScope scope,Guid id,CancellationToken ct)
+    public Task<BundleValidationPin?> VerifyAsync(CurrentScope scope,Guid id,CancellationToken ct)=>
+        VerifyCoreAsync(scope,id,allowReviewStates:false,ct);
+    public Task<BundleValidationPin?> VerifyForApprovalAsync(CurrentScope scope,Guid id,CancellationToken ct)=>
+        VerifyCoreAsync(scope,id,allowReviewStates:true,ct);
+    private async Task<BundleValidationPin?> VerifyCoreAsync(CurrentScope scope,Guid id,bool allowReviewStates,CancellationToken ct)
     {
         ScopeAuthorization.DemandTenant(scope,ReadRoles);
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(90));
         var bounded=deadline.Token;
+        bool AllowedState(string state)=>allowReviewStates?state is "Validated" or "AwaitingApproval" or "Approved":state=="Validated";
         try
         {
             BundleHeader h; BusinessPolicyRevision policy; MemberMaterial[] materials;
+            HashSet<(Guid SnapshotId,long RowNumber)>? transferredRows;
             await using(var initial=await VerificationScopeAsync(scope,bounded))
             {
                 h=await BundleRepository.GetAsync(initial,id,false,bounded);
-                if(h.State!="Validated" || h.ContentHash is not {Length:64} ||
+                if(!AllowedState(h.State) || h.ContentHash is not {Length:64} ||
                    h.Alias!=await BundleRepository.AliasAsync(initial,h.TargetConnectionId,bounded))return null;
                 policy=await PolicyAsync(initial,h.Policy,bounded);
                 materials=await CurrentMaterialsAsync(initial,h,policy.Pin,bounded);
+                transferredRows=await BundleRepository.TransferredRowsAsync(initial,h,bounded);
             }
             var tenant=scope.TenantId!.Value;
             if(!h.Matches(await target.GetCapabilityAsync(tenant,h.Alias,bounded)))return null;
             await ReadCompleteRowsAsync(scope,materials,bounded);
             var engine=new BundleValidationEngine(target,links,conflicts);
-            var items=await engine.BuildAsync(scope,h,policy,materials,bounded,openCases:false);
+            var items=await engine.BuildAsync(scope,h,policy,materials,bounded,openCases:false,transferredRows:transferredRows);
             if(!h.Matches(await target.GetCapabilityAsync(tenant,h.Alias,bounded)))return null;
             await using var final=await VerificationScopeAsync(scope,bounded);
             await PolicyAsync(final,h.Policy,bounded);
             var current=await BundleRepository.GetAsync(final,id,false,bounded);
-            if(current.State!="Validated" || current.Version!=h.Version || current.ContentHash!=h.ContentHash ||
+            if(!AllowedState(current.State) || current.Version!=h.Version || current.ContentHash!=h.ContentHash ||
                current.ManifestHash!=h.ManifestHash || current.Policy!=h.Policy ||
                current.Alias!=await BundleRepository.AliasAsync(final,current.TargetConnectionId,bounded))return null;
             var latest=await CurrentMaterialsAsync(final,current,current.Policy,bounded);
@@ -241,10 +250,152 @@ public sealed class BundlePlanService(Store store,ISnapshotReader snapshots,IBun
             materials[n]=m with{Rows=rows.ToArray()};
         }
     }
+    public async Task<(BundlePlanDetail Plan,bool Created)> CreateSuccessorAsync(CurrentScope scope,Guid predecessorId,
+        BundleSuccessorRequest input,CancellationToken ct)
+    {
+        ScopeAuthorization.DemandTenant(scope,"Engineer");
+        var reason=input?.Reason?.Trim();
+        if(input is null || input.ExpectedPlanVersion<=0 || input.RequestFingerprint is not {Length:64} ||
+           !input.RequestFingerprint.All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f') ||
+           input.SelectedItemIds is null || input.SelectedItemIds.Length==0 || input.SelectedItemIds.Length>BundleCapException.MaxRows ||
+           input.SelectedItemIds.Any(x=>x==Guid.Empty) || input.SelectedItemIds.Distinct().Count()!=input.SelectedItemIds.Length ||
+           input.PolicyRevisionId==Guid.Empty || input.PolicyRevision<=0 || input.PolicyDigest is not {Length:64} ||
+           input.Mappings is null || input.Mappings.Length==0 ||
+           input.Mappings.Any(m=>m is null || m.SnapshotId==Guid.Empty || m.MappingId==Guid.Empty || m.MappingVersion<=0) ||
+           input.Mappings.Select(m=>m.SnapshotId).Distinct().Count()!=input.Mappings.Length ||
+           string.IsNullOrEmpty(reason) || reason.Length>256 || reason.Any(char.IsControl))
+            throw new ScopeException("successor_request_invalid",400);
+
+        var tenant=scope.TenantId!.Value;
+        string alias;
+        await using(var preview=await ReadScopeAsync(scope,ct))
+        {
+            var pred=await BundleRepository.GetAsync(preview,predecessorId,false,ct);
+            alias=await BundleRepository.AliasAsync(preview,pred.TargetConnectionId,ct);
+        }
+        var cap=await target.GetCapabilityAsync(tenant,alias,ct);
+        await using var tx=await MutationScopeAsync(scope,ct);
+
+        var existing=await tx.Connection.QuerySingleOrDefaultAsync<ExistingTransfer>(BundleRepository.Sql(tx,"""
+            SELECT id AS Id,successor_plan_id AS SuccessorPlanId,new_policy_revision_id AS NewPolicyRevisionId,
+              new_policy_revision AS NewPolicyRevision,new_policy_digest AS NewPolicyDigest,reason AS Reason
+            FROM execution.bundle_plan_transfer
+            WHERE tenant_id=@tenant AND predecessor_plan_id=@predecessorId AND request_fingerprint=@fp
+            """,new{tenant,predecessorId,fp=input.RequestFingerprint},ct));
+        if(existing is not null)
+        {
+            var storedItems=(await tx.Connection.QueryAsync<Guid>(BundleRepository.Sql(tx,"""
+                SELECT predecessor_item_id FROM execution.bundle_item_transfer
+                WHERE tenant_id=@tenant AND transfer_id=@transferId
+                """,new{tenant,transferId=existing.Id},ct))).ToHashSet();
+            if(existing.NewPolicyRevisionId!=input.PolicyRevisionId || existing.NewPolicyRevision!=input.PolicyRevision ||
+               existing.NewPolicyDigest!=input.PolicyDigest || existing.Reason!=reason ||
+               !storedItems.SetEquals(input.SelectedItemIds))
+                throw new ScopeException("successor_fingerprint_conflict",409);
+            var replay=await DetailAsync(tx,await BundleRepository.GetAsync(tx,existing.SuccessorPlanId,false,ct),scope,ct);
+            await tx.CommitAsync(ct);
+            return (replay,false);
+        }
+
+        var policy=await PolicyAsync(tx,new(input.PolicyRevisionId,input.PolicyRevision,input.PolicyDigest),ct);
+        var predecessor=await BundleRepository.GetAsync(tx,predecessorId,true,ct);
+        if(predecessor.State is not ("Validated" or "AwaitingApproval" or "Approved") ||
+           predecessor.Version!=input.ExpectedPlanVersion ||
+           predecessor.PolicyRevisionId==policy.Id || policy.Revision<=predecessor.PolicyRevision ||
+           alias!=await BundleRepository.AliasAsync(tx,predecessor.TargetConnectionId,ct) ||
+           !predecessor.Matches(cap))
+            throw new ScopeException("successor_predecessor_invalid",409);
+
+        var predMembers=await BundleRepository.MembersAsync(tx,predecessorId,ct);
+        var mappingBySnapshot=input.Mappings.ToDictionary(m=>m.SnapshotId);
+        var writeMembers=predMembers.Where(m=>m.InputRole=="write_input").ToArray();
+        if(mappingBySnapshot.Count!=writeMembers.Length || writeMembers.Any(m=>!mappingBySnapshot.ContainsKey(m.SnapshotId)))
+            throw new ScopeException("successor_mappings_invalid",409);
+
+        var sortedIds=input.SelectedItemIds.OrderBy(x=>x).ToArray();
+        var lockedItems=(await tx.Connection.QueryAsync<TransferCandidate>(BundleRepository.Sql(tx,"""
+            SELECT i.id AS Id,i.state AS State,i.effect_id AS EffectId,i.sequence AS Sequence,
+              i.input_member_id AS MemberId,i.source_snapshot_id AS SnapshotId,i.source_row AS SourceRow,i.entity AS Entity
+            FROM execution.migration_item i
+            WHERE i.tenant_id=@tenant AND i.plan_id=@predecessorId AND i.plan_shape=2 AND i.id=ANY(@ids)
+            ORDER BY i.id FOR UPDATE
+            """,new{tenant,predecessorId,ids=sortedIds},ct))).ToArray();
+        if(lockedItems.Length!=sortedIds.Length ||
+           lockedItems.Any(i=>i.State!="Pending" || i.EffectId is not null || i.Sequence!=0))
+            throw new ScopeException("successor_selection_invalid",409);
+
+        var hasPriorEffectOrTransfer=await tx.Connection.ExecuteScalarAsync<bool>(BundleRepository.Sql(tx,"""
+            SELECT EXISTS(SELECT 1 FROM execution.bundle_item_transfer WHERE tenant_id=@tenant AND predecessor_item_id=ANY(@ids))
+                OR EXISTS(SELECT 1 FROM execution.target_effect WHERE tenant_id=@tenant AND item_id=ANY(@ids))
+            """,new{tenant,ids=sortedIds},ct));
+        if(hasPriorEffectOrTransfer)throw new ScopeException("successor_selection_invalid",409);
+
+        var successorId=Guid.CreateVersion7();
+        var successorMembers=new List<BundleMember>(predMembers.Length);
+        foreach(var pm in predMembers)
+        {
+            var memberInput=pm.InputRole=="write_input"
+                ?new BundleMemberInput(pm.SnapshotId,mappingBySnapshot[pm.SnapshotId].MappingId,mappingBySnapshot[pm.SnapshotId].MappingVersion)
+                :new BundleMemberInput(pm.SnapshotId);
+            var material=await MaterialAsync(tx,successorId,memberInput,policy.Pin,null,ct);
+            if(material.Member.SnapshotHash!=pm.SnapshotHash || material.Member.SnapshotRevision!=pm.SnapshotRevision ||
+               material.Member.SchemaDigest!=pm.SchemaDigest)
+                throw new ScopeException("successor_source_changed",409);
+            successorMembers.Add(material.Member);
+        }
+
+        var ordered=BundleHash.OrderMembers(successorMembers);
+        var successorHeader=new BundleHeader(successorId,scope.ActorId,DateTime.UtcNow,predecessor.TargetConnectionId,alias,cap.NamespaceId,
+            cap.Learner.IdentityContractRevision,cap.Learner.AtomicPreconditions,cap.Learner.SupportsIdempotency,cap.Learner.IdempotencyRetentionSeconds,
+            cap.Typed.IdentityContractRevision,cap.Typed.AtomicPreconditions,cap.Typed.AtomicParentPreconditions,cap.Typed.SupportsIdempotency,
+            cap.Typed.IdempotencyRetentionSeconds,cap.Typed.WritableEntityKinds.Order(StringComparer.Ordinal).ToArray(),
+            policy.Id,policy.Revision,policy.ContentHash,ordered.Length,BundleHash.ManifestHash(ordered),"Draft",1,null,null,null,0,0,0,0,0,0,0,
+            null,predecessorId);
+        var transferId=Guid.CreateVersion7();
+        try
+        {
+            await BundleRepository.InsertAsync(tx,successorHeader,ordered,ct);
+            await tx.Connection.ExecuteAsync(BundleRepository.Sql(tx,"""
+                INSERT INTO execution.bundle_plan_transfer(tenant_id,id,predecessor_plan_id,successor_plan_id,plan_shape,
+                  request_fingerprint,reason,requested_by,old_policy_revision_id,old_policy_revision,old_policy_digest,
+                  new_policy_revision_id,new_policy_revision,new_policy_digest,selected_count)
+                VALUES(@tenant,@transferId,@predecessorId,@successorId,2,@fp,@reason,@actor,
+                  @oldPolicyId,@oldPolicyRev,@oldPolicyDigest,@newPolicyId,@newPolicyRev,@newPolicyDigest,@selectedCount)
+                """,new{tenant,transferId,predecessorId,successorId,fp=input.RequestFingerprint,reason,actor=scope.ActorId,
+                    oldPolicyId=predecessor.PolicyRevisionId,oldPolicyRev=predecessor.PolicyRevision,oldPolicyDigest=predecessor.PolicyDigest,
+                    newPolicyId=policy.Id,newPolicyRev=policy.Revision,newPolicyDigest=policy.ContentHash,selectedCount=(long)lockedItems.Length},ct));
+            foreach(var item in lockedItems)
+            {
+                await tx.Connection.ExecuteAsync(BundleRepository.Sql(tx,"""
+                    INSERT INTO execution.bundle_item_transfer(tenant_id,transfer_id,predecessor_plan_id,predecessor_item_id,
+                      successor_plan_id,plan_shape,member_id,source_snapshot_id,source_row,entity)
+                    VALUES(@tenant,@transferId,@predecessorId,@itemId,@successorId,2,@memberId,@snapshotId,@row,@entity)
+                    """,new{tenant,transferId,predecessorId,itemId=item.Id,successorId,memberId=item.MemberId,snapshotId=item.SnapshotId,row=item.SourceRow,entity=item.Entity},ct));
+            }
+            var marked=await tx.Connection.ExecuteAsync(BundleRepository.Sql(tx,"""
+                UPDATE execution.migration_item SET state='Transferred'
+                WHERE tenant_id=@tenant AND plan_id=@predecessorId AND plan_shape=2 AND state='Pending' AND id=ANY(@ids)
+                """,new{tenant,predecessorId,ids=sortedIds},ct));
+            if(marked!=lockedItems.Length)throw new ScopeException("successor_selection_invalid",409);
+        }
+        catch(Npgsql.PostgresException ex) when(ex.SqlState is Npgsql.PostgresErrorCodes.UniqueViolation or Npgsql.PostgresErrorCodes.CheckViolation)
+        {
+            throw new ScopeException("successor_transfer_conflict",409);
+        }
+
+        await AuditWriter.AppendAsync(tx,tenant,scope.ActorId,"bundle.successor_created",successorId,reason,ct);
+        var detail=await DetailAsync(tx,await BundleRepository.GetAsync(tx,successorId,false,ct),scope,ct);
+        await tx.CommitAsync(ct);
+        return (detail,true);
+    }
+
+    private sealed record ExistingTransfer(Guid Id,Guid SuccessorPlanId,Guid NewPolicyRevisionId,long NewPolicyRevision,string NewPolicyDigest,string Reason);
+    private sealed record TransferCandidate(Guid Id,string State,Guid? EffectId,long Sequence,Guid MemberId,Guid SnapshotId,long SourceRow,string Entity);
+
     public async Task<IReadOnlyList<BundleItemView>> ItemsAsync(CurrentScope scope,Guid id,string? kind,string? state,Guid? cursor,CancellationToken ct)
     {
         if(kind is not(null or "learner" or "course" or "enrollment") ||
-           state is not(null or "Pending" or "Held" or "Blocked" or "Unchanged" or "Duplicate"))
+           state is not(null or "Pending" or "Held" or "Blocked" or "Unchanged" or "Duplicate" or "Transferred"))
             throw new ScopeException("bundle_request_invalid",400);
         await using var tx=await ReadScopeAsync(scope,ct);
         await BundleRepository.GetAsync(tx,id,false,ct);
@@ -260,10 +411,11 @@ public sealed class BundlePlanService(Store store,ISnapshotReader snapshots,IBun
     {
         var s=h.View(await FreshAsync(tx,h,ct),await CanEngineerAsync(tx,scope,ct));
         var members=await BundleRepository.MembersAsync(tx,h.Id,ct);
-        var impact=h.State=="Validated"?await BundleRepository.ImpactAsync(tx,h.Id,ct):[];
+        var impact=h.State is "Validated" or "AwaitingApproval" or "Approved" or "Rejected"?await BundleRepository.ImpactAsync(tx,h.Id,ct):[];
         return new(s.Id,s.PlanShape,s.State,s.Version,s.CreatedBy,s.CreatedAt,s.TargetConnectionId,s.NamespaceId,s.LearnerContract,s.TypedContract,
             s.AtomicParentPreconditions,s.PolicyRevisionId,s.PolicyRevision,s.PolicyDigest,s.ContentHash,s.DigestContract,s.Total,s.Eligible,s.Held,
-            s.Blocked,s.Unchanged,s.Duplicate,s.Rejected,s.IsStale,s.AllowedActions,BundleHash.OrderMembers(members).Select(m=>m.View).ToArray(),impact);
+            s.Blocked,s.Unchanged,s.Duplicate,s.Rejected,s.IsStale,s.AllowedActions,BundleHash.OrderMembers(members).Select(m=>m.View).ToArray(),impact,
+            s.ManifestHash,s.ApprovalId,s.ParentPlanId);
     }
     private static async Task<bool> FreshAsync(ScopedTransaction tx,BundleHeader h,CancellationToken ct)=>
         await BusinessPolicyRepository.CurrentAsync(tx,ct) is {IsVerified:true} p && p.Pin==h.Policy &&

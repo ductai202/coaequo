@@ -3,13 +3,14 @@ import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiClient, Page, part } from '../../core/api-client';
-import { BundleCreateMember, BundleDependency, BundleItem, BundlePlanDetail, BundlePlanSummary, BusinessPolicyPin, ConnectionView, DatasetView, SnapshotView, TypedMappingListItem } from '../../core/contracts';
+import { BundleApprovalView, BundleCreateMember, BundleDependency, BundleItem, BundlePlanDetail, BundlePlanSummary, BusinessPolicyPin, ConnectionView, DatasetView, SnapshotView, TypedMappingListItem } from '../../core/contracts';
 import { LocaleService, MessageKey } from '../../core/locale-service';
 import { allows } from '../../core/permissions';
 import { Command, PagedResource, Resource } from '../../core/resource';
 import { SessionApi } from '../../core/session-api';
 import { BadgeComponent, FeedbackComponent } from '../../shared/feedback';
 import { SourceMetadataComponent } from '../../shared/source-metadata';
+import { validApprovalReason } from '../bundle-approvals/bundle-approval-rules';
 import { samePolicy, validPolicy } from '../typed-mapping/typed-policy';
 
 @Component({ selector: 'cq-bundle-plans', imports: [FormsModule, RouterLink, BadgeComponent, FeedbackComponent, SourceMetadataComponent], templateUrl: './bundle-plans.html' })
@@ -39,6 +40,9 @@ export class BundlePlansComponent {
   protected state = '';
   protected readonly maxMembers = 12;
   protected readonly maxRows = 500;
+  protected approvalReason = '';
+  protected readonly validApprovalReason = validApprovalReason;
+  private approvalOpener: HTMLElement | null = null;
   private epoch = 0;
 
   constructor() {
@@ -55,7 +59,7 @@ export class BundlePlansComponent {
   private clearAll(): void {
     this.detail.data.set(null); this.policy.data.set(null); this.connections.data.set(null); this.datasets.data.set(null);
     this.mappings.data.set(null); this.plans.data.set(null); this.items.data.set(null); this.dependencies.data.set(null);
-    this.connectionId = ''; this.selectedMappings.clear(); this.selectedEvidence.clear();
+    this.connectionId = ''; this.selectedMappings.clear(); this.selectedEvidence.clear(); this.approvalReason = '';
   }
   private cleanErrors(): void {
     for (const resource of [this.plans, this.detail, this.policy, this.connections, this.datasets, this.mappings, this.items, this.dependencies]) resource.error.set(null);
@@ -78,7 +82,8 @@ export class BundlePlansComponent {
     if (status === 401 || status === 403 || [this.detail, this.plans, this.connections, this.datasets, this.mappings].some(r => this.authLost(r.error()?.status))) {
       this.clearAll(); return;
     }
-    if (id && this.detail.data()?.id === id && this.detail.data()?.state === 'Validated') await this.loadResults();
+    const plan = this.detail.data();
+    if (id && plan?.id === id && this.hasResults(plan)) await this.loadResults();
   }
   protected targets(): readonly ConnectionView[] {
     return (this.connections.data()?.items ?? []).filter(c => c.kind === 'LearnerSimulator' && c.status === 'Ready');
@@ -173,6 +178,31 @@ export class BundlePlansComponent {
     });
     if (epoch === this.epoch) this.handleCommand(cmd);
   }
+  protected hasResults(plan: BundlePlanSummary): boolean {
+    return ['Validated','AwaitingApproval','Approved','Rejected'].includes(plan.state);
+  }
+  protected canRequestApproval(plan: BundlePlanDetail): boolean {
+    return this.engineer() && plan.planShape === 2 && plan.id === this.id() && plan.state === 'Validated' && !this.stale(plan) &&
+      validPolicy(this.policy.data()) && !this.policy.loading() && !this.policy.error() && !plan.approvalId &&
+      Number.isSafeInteger(plan.version) && plan.version > 0 && Number.isSafeInteger(plan.eligible) && plan.eligible > 0 &&
+      /^[a-f0-9]{64}$/.test(plan.contentHash ?? '') && /^[a-f0-9]{64}$/.test(plan.manifestHash ?? '') &&
+      allows(plan.allowedActions,'approval-requests');
+  }
+  protected openApproval(plan: BundlePlanDetail, dialog: HTMLDialogElement, opener: HTMLElement): void {
+    if (!this.canRequestApproval(plan) || this.command().busy()) return;
+    this.approvalReason = ''; this.approvalOpener = opener; dialog.showModal();
+  }
+  protected restoreApprovalFocus(): void { this.approvalOpener?.focus(); this.approvalOpener = null; }
+  protected async requestApproval(plan: BundlePlanDetail, dialog: HTMLDialogElement): Promise<void> {
+    const epoch = this.epoch, cmd = this.command();
+    if (!this.canRequestApproval(plan) || !validApprovalReason(this.approvalReason) || cmd.busy()) return;
+    const body = { expectedPlanVersion: plan.version, contentHash: plan.contentHash, reason: this.approvalReason.trim() };
+    dialog.close();
+    await cmd.run(() => this.api.post<BundleApprovalView>(`/bundle-plans/${part(plan.id)}/approval-requests`,body), async result => {
+      if (epoch === this.epoch) await this.router.navigate(['/bundle-approvals',result.id]);
+    });
+    if (epoch === this.epoch) this.handleCommand(cmd);
+  }
   private handleCommand(cmd: Command): void {
     if (cmd !== this.command()) return;
     const status = cmd.error()?.status;
@@ -187,7 +217,7 @@ export class BundlePlansComponent {
   }
   private resultsId(): string | null {
     const plan = this.detail.data();
-    return plan?.state === 'Validated' && plan.id === this.id() ? plan.id : null;
+    return plan && this.hasResults(plan) && plan.id === this.id() ? plan.id : null;
   }
   private scrubDeniedResults(epoch: number): void {
     if (epoch === this.epoch && (this.authLost(this.items.error()?.status) || this.authLost(this.dependencies.error()?.status))) this.clearAll();

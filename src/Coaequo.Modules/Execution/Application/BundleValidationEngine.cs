@@ -16,11 +16,12 @@ internal sealed class BundleValidationEngine(IBundleTargetReader target,IEntityL
 {
     private sealed record Located(BundleMember Member,SourceRecordRef Row);
     internal async Task<LogicalBundleItem[]> BuildAsync(CurrentScope scope,BundleHeader h,BusinessPolicyRevision policy,MemberMaterial[] materials,CancellationToken ct,
-        bool openCases=true)
+        bool openCases=true,HashSet<(Guid SnapshotId,long RowNumber)>? transferredRows=null)
     {
         var tenant=scope.TenantId!.Value;
-        var items=materials.Where(m=>m.Member.InputRole=="write_input").SelectMany(m=>m.Rows.Select(r=>
-            new LogicalBundleItem(m.Member,r,BundleHash.ItemId(h.Id,m.Member.Id,r.RowNumber)))).ToArray();
+        var items=materials.Where(m=>m.Member.InputRole=="write_input").SelectMany(m=>m.Rows
+            .Where(r=>transferredRows is null || transferredRows.Contains((m.Member.SnapshotId,r.RowNumber)))
+            .Select(r=>new LogicalBundleItem(m.Member,r,BundleHash.ItemId(h.Id,m.Member.Id,r.RowNumber)))).ToArray();
         var all=materials.SelectMany(m=>m.Rows.Select(r=>new Located(m.Member,r))).ToArray();
         foreach(var i in items)
             if(i.Row.IdentityProblem is not null || i.Row.NaturalIdentity is null || i.Row.ExternalId is null)

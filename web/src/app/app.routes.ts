@@ -38,6 +38,8 @@ export const routes: Routes = [
   tenant('plans/:planId/reconciliation', 'reconciliation', 'reconcileIntro', () => import('./features/reconciliation/reconciliation').then(m => m.ReconciliationComponent)),
   tenant('plans/:planId', 'plans', 'planIntro', plans),
   tenant('plans', 'plans', 'planIntro', plans),
+  tenant('bundle-approvals/:approvalId', 'bundleApproval', 'bundleApprovalIntro', () => import('./features/bundle-approvals/bundle-approvals').then(m => m.BundleApprovalsComponent)),
+  tenant('bundle-approvals', 'bundleApprovals', 'bundleApprovalIntro', () => import('./features/bundle-approvals/bundle-approvals').then(m => m.BundleApprovalsComponent)),
   tenant('approvals/:approvalId', 'approval', 'approvalIntro', approvals),
   tenant('approvals', 'approvals', 'approvalIntro', approvals),
   tenant('trace/:targetConnectionId/:targetId/:fieldId', 'trace', 'auditIntro', audit),

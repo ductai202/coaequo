@@ -9,6 +9,7 @@ public sealed record BundleValidationPin(Guid TenantId,Guid NamespaceId,Guid Pla
 public interface IBundleValidationReader
 {
     Task<BundleValidationPin?> VerifyAsync(CurrentScope scope,Guid id,CancellationToken ct);
+    Task<BundleValidationPin?> VerifyForApprovalAsync(CurrentScope scope,Guid id,CancellationToken ct);
 }
 
 public sealed record BundleMemberInput(Guid SnapshotId,Guid? MappingId=null,long? MappingVersion=null);
@@ -17,7 +18,8 @@ public sealed record BundleValidate(long ExpectedVersion);
 public sealed record BundlePlanSummary(Guid Id,int PlanShape,string State,long Version,Guid CreatedBy,DateTime CreatedAt,
  Guid TargetConnectionId,Guid NamespaceId,string LearnerContract,string TypedContract,bool AtomicParentPreconditions,
  Guid PolicyRevisionId,long PolicyRevision,string PolicyDigest,string? ContentHash,string DigestContract,
- long Total,long Eligible,long Held,long Blocked,long Unchanged,long Duplicate,long Rejected,bool IsStale,string[] AllowedActions);
+ long Total,long Eligible,long Held,long Blocked,long Unchanged,long Duplicate,long Rejected,bool IsStale,string[] AllowedActions,
+ string ManifestHash="",Guid? ApprovalId=null,Guid? ParentPlanId=null);
 public sealed record BundleMemberView(Guid Id,Guid SnapshotId,Guid SourceConnectionId,Guid DatasetId,string SourceSystem,string EntityKind,
  string InputRole,string SnapshotHash,long SnapshotRevision,int SchemaVersion,string SchemaDigest,int ParserVersion,string ProjectionRevision,
  Guid? MappingId,long? MappingVersion,string? MappingHash,long Accepted,long Rejected);
@@ -26,7 +28,8 @@ public sealed record BundlePlanDetail(Guid Id,int PlanShape,string State,long Ve
  Guid TargetConnectionId,Guid NamespaceId,string LearnerContract,string TypedContract,bool AtomicParentPreconditions,
  Guid PolicyRevisionId,long PolicyRevision,string PolicyDigest,string? ContentHash,string DigestContract,
  long Total,long Eligible,long Held,long Blocked,long Unchanged,long Duplicate,long Rejected,bool IsStale,string[] AllowedActions,
- BundleMemberView[] Members,BundleImpact[] Impact);
+ BundleMemberView[] Members,BundleImpact[] Impact,
+ string ManifestHash="",Guid? ApprovalId=null,Guid? ParentPlanId=null);
 public sealed record BundleItemView(Guid Id,Guid MemberId,long SourceRow,string EntityKind,string State,string Operation,
  string? ReasonCode,string? LogicalDigest,Guid? CaseId,long? CaseVersion,long? ExpectedTargetVersion,Guid? DuplicateOfItemId);
 public sealed record BundleDependencyView(Guid Id,Guid ChildItemId,string ParentKind,Guid? ParentItemId,
