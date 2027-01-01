@@ -1,0 +1,35 @@
+# 0053: Record a potential learner merge as audit evidence only
+
+- Status: Accepted design, owner selected A on 2027-01-01; implementation and observed evidence pending.
+- Scope: S02 T03/T05 conflict review, additive `015b_conflict_merge_candidate.sql` before migration 016.
+- Refines [0048](0048-staged-multi-entity-migrations.md), [0050](0050-trusted-bundle-verification.md), and the S02 high-risk rule. Does not replace prior decisions or authorize target effects.
+
+## Context
+
+A similar learner name or shared email can be evidence that a human should look closer, not that two people are the same. S02 currently supports Hold and carefully scoped KeepSeparate decisions; the published plan also calls for an auditable merge candidate, but no such explicit receipt exists. A free-text Hold reason cannot be reliably distinguished or evaluated as a candidate. A candidate may be mistaken or become stale; it must not create an identity link, source-of-truth mapping, plan approval, reservation, or an executable merge, even if a target supports those operations. Same-canonical-key disagreement (for example conflicting legal names) is ambiguous evidence, not two distinct identities to merge.
+
+## Alternatives and trade-offs
+
+| Alternative | Benefits | Costs and failure modes |
+| --- | --- | --- |
+| A. Explicit `MergeCandidate` audit-only receipt; case stays Held (selected) | Searchable immutable reviewer intent/current evidence, clear UI, useful future eval and human follow-up | Adds one action and forward migration, backward/upgrade tests and translations; must not confuse proposal with completed merge or approval |
+| B. Existing Hold plus reason | No schema/UI changes and conservative defaults | Free text cannot reliably identify proposals or measure their outcomes; reviewer would rely on convention |
+| C. Immediate link/merge or a candidate that resolves the case | Fewer human steps | Inappropriate authority, data corruption and potentially irreversible effects; violates S02 synthetic scope and separation of duties; rejected |
+
+## Decision, state and authority
+
+- Only a presently authorized Steward in the tenant may record the candidate. The existing current-state case/version, generation, policy ID/revision/digest, current source evidence/digest and target-scope checks remain mandatory. Reason is required and bounded; no selected evidence ID, target ID, chosen master record, write payload or approval is accepted for this action.
+- For this bounded slice, the action is available only for an integral current `learner` case of `similarity_requires_review` with distinct nonempty canonical source identities and the verified shared-signal classifier. Same-key legal-name disagreement, other entity kinds, foreign/stale/missing evidence and unsupported cases remain Hold-only. This does not enlarge the source comparison classifier. Treat the possible merge as high-risk in the review UX without rewriting the immutable case classification risk field.
+- A successful `MergeCandidate` receipt is immutable in the existing `review.conflict_resolution` ledger and linked to the current immutable generation and evidence. Increment the case version once in the same transaction and set state `Held`. Existing `Hold` also maps to `Held`; only authorized `KeepSeparate` maps to `Resolved`. Unknown actions fail closed; a candidate is not a resolved case, not a verified link and not an approval. A later independently evaluated, explicit KeepSeparate decision can supersede the candidate with its own receipt and current version/evidence; history is never edited. A stale generation must be reopened/recomputed under the existing contract.
+- Preserve 013, 014, 015 and 015a SQL; add a forward 015b EF migration using the repository's SQL-first approach. Update only the constraint/trigger functions coupled to conflict action checks and state transitions. Keep existing role/current-policy/immutable-generation checks, RLS, grants, current classification verification, receipt immutability and audit append semantics. The DB independently rejects a candidate outside the learner similarity case or current generation with distinct identities. Continue to enforce 014 resolution evidence as Resolved + KeepSeparate only; no widening of the existing resolution reader, scope verifier, approval gate, target/link/effect write, or 016 boundary. Readiness reflects the latest required additive migration. Existing history is not relabeled or backfilled.
+- UI EN: “Record possible duplicate (hold only)”; VI: “Ghi nhận nghi vấn trùng hồ sơ (tiếp tục giữ lại)”. Explain before submit and in receipt/history that this is evidence for a separate future decision, not a merge, link or permission to execute. Preserve existing Hold/KeepSeparate and locale draft, display server-authorized action only. No UI action on stale/foreign/non-Steward cases.
+
+## Failure behavior, validation and observability
+
+- Normal current-role, exact version, evidence and policy controls fail closed (stale/conflicting action does not create a receipt). Concurrent same-version decisions have one winner; audit and state advance are atomic. Receipt alone must never appear in selected approval items or unlock plan effects. Any plan validated before candidate decision is stale when its exact case version/evidence changes; a fresh validation still holds the implicated learner(s).
+- Unit: eligibility by reason/kind/distinct verified evidence, invalid candidate actions, unknown/other cases, no `GetCurrentResolution` pin. Actual HTTP/DB: current Steward records candidate; version+1 and single audit entry, same unchanged evidence, Held; previous Hold and KeepSeparate preserved, two-actor race and stale/revoked/foreign policy/evidence rejected, no selected evidence. Validate fresh bundle and approval excludes the held candidate with its case/evidence; verify zero target effect/write attempt/entity link/simulator receipts. SQL raw scoped-role negative tests for invalid candidate, immutable history and no Resolved transition; staged populated 015a -> 015b migration preserving prior receipts, readiness and repeated upgrade. No production data or target dispatch. EN/VI Playwright inspect candidate display, confirmation, receipt, stale action and existing hold; distinguish mock vs real runtime evidence. Astra 6.2 review and actual evidence recorded in [slice verification](../runbooks/slice2-verification.md).
+- Existing policy exception decision remains separate and pending; this ADR does not add or imply any exception/override authority.
+
+## Reconsider when
+
+A later owner-approved slice defines a verified target-specific merge contract, explicit survivor/identity reconciliation, reversible recovery, dual independent review, privacy/legal retention requirements, and measured business value. A proposed candidate never implicitly becomes authorization under a new schema; a fresh, separate decision is required. For volumes beyond current bounded case evidence, evaluate page latency and storage with real benchmarks before adding new abstractions.
