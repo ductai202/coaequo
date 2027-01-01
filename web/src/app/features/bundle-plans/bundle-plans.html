@@ -109,6 +109,7 @@
         <div class="split"><h2>{{ i18n.t('bundleScope') }}</h2><cq-badge [value]="plan.state" /></div>
         <dl class="fact-grid">
           <div><dt>{{ i18n.t('id') }}</dt><dd><code>{{ plan.id }}</code></dd></div>
+          @if (plan.parentPlanId) { <div><dt>{{ i18n.t('bundleParentPlan') }}</dt><dd><a [routerLink]="['/bundle-plans',plan.parentPlanId]"><code>{{ plan.parentPlanId }}</code></a></dd></div> }
           <div><dt>{{ i18n.t('version') }}</dt><dd>{{ i18n.number(plan.version) }}</dd></div>
           <div><dt>{{ i18n.t('destination') }}</dt><dd><code>{{ plan.targetConnectionId }}</code></dd></div>
           <div><dt>{{ i18n.t('bundleNamespace') }}</dt><dd><code>{{ plan.namespaceId }}</code></dd></div>
@@ -210,7 +211,7 @@
             @for (item of data.items; track item.id) {
               <article class="panel stack tight">
                 <div class="split"><code>{{ item.id }}</code>
-                  <span class="badge" [class.warn]="item.state === 'Held' || item.state === 'Blocked'">{{ item.state === 'Pending' ? i18n.t('bundleCandidates') : item.state === 'Blocked' ? i18n.t('bundleBlocked') : i18n.label(item.state) }}</span>
+                  <span class="badge" [class.warn]="item.state === 'Held' || item.state === 'Blocked'">{{ item.state === 'Pending' ? i18n.t('bundleCandidates') : item.state === 'Blocked' ? i18n.t('bundleBlocked') : item.state === 'Transferred' ? i18n.t('bundleTransferred') : i18n.label(item.state) }}</span>
                 </div>
                 <dl class="fact-grid">
                   <div><dt>{{ i18n.t('recordType') }}</dt><dd>{{ i18n.t(entityLabels[item.entityKind] || 'unknownRecordType') }}</dd></div>
@@ -250,6 +251,45 @@
             @if (data.nextCursor) { <div class="actions"><button type="button" (click)="moreResults('dependencies')" [disabled]="dependencies.loading()">{{ i18n.t('bundleMoreDependencies') }}</button></div> }
           }
         </section>
+        @if (canOfferSuccessor(plan)) {
+          <section class="panel stack" aria-labelledby="bundle-successor-heading">
+            <h2 id="bundle-successor-heading">{{ i18n.t('bundleSuccessorTitle') }}</h2>
+            <p class="notice warn">{{ i18n.t('bundleSuccessorHelp') }}</p>
+            <cq-feedback [working]="mappings.loading()" [error]="mappings.error()" />
+            <h3>{{ i18n.t('bundleSuccessorSelectItems') }}</h3>
+            @for (item of transferableItems(); track item.id) {
+              <label class="checkbox">
+                <input type="checkbox" #txItem [checked]="selectedTransferItems.has(item.id)" (change)="toggleTransferItem(item.id, txItem.checked)" [disabled]="command().busy()" />
+                <code>{{ item.id }}</code> ({{ i18n.t(entityLabels[item.entityKind] || 'unknownRecordType') }} · #{{ i18n.number(item.sourceRow) }})
+              </label>
+            } @empty { <p class="muted">{{ i18n.t('bundleNoItems') }}</p> }
+            <h3>{{ i18n.t('bundleSuccessorSelectMappings') }}</h3>
+            @for (member of writeMembers(plan); track member.id) {
+              @if (successorMappingOptions(member).length) {
+                <label class="form-field" [attr.for]="'successor-map-' + member.snapshotId">{{ i18n.t('bundlePublishedMappingFor') }} <code>{{ member.snapshotId }}</code>
+                  <select [id]="'successor-map-' + member.snapshotId" #smap [value]="successorMappings.get(member.snapshotId) || ''" (change)="chooseSuccessorMapping(member.snapshotId, smap.value)" [disabled]="command().busy()">
+                    <option value="">{{ i18n.t('choose') }}</option>
+                    @for (opt of successorMappingOptions(member); track opt.id) { <option [value]="opt.id">{{ opt.name }} (v{{ opt.publishedVersion }})</option> }
+                  </select>
+                </label>
+              } @else { <p class="notice warn">{{ i18n.t('bundleNoCurrentMapping') }}</p> }
+            }
+            <div class="actions">
+              <button #succBtn type="button" class="primary" [disabled]="!canSubmitSuccessor(plan)" (click)="openSuccessor(plan, successorDialog, succBtn)">{{ i18n.t('bundleSuccessorCreate') }}</button>
+            </div>
+            <dialog #successorDialog aria-labelledby="bundle-successor-dialog-title" aria-describedby="bundle-successor-dialog-help" (close)="restoreSuccessorFocus()">
+              <h2 id="bundle-successor-dialog-title">{{ i18n.t('bundleSuccessorCreate') }}</h2>
+              <p class="notice warn" id="bundle-successor-dialog-help">{{ i18n.t('bundleSuccessorConfirmHelp') }}</p>
+              <label class="form-field" for="bundle-successor-reason">{{ i18n.t('reason') }}
+                <textarea id="bundle-successor-reason" name="successorReason" [(ngModel)]="successorReason" required maxlength="256"></textarea>
+              </label>
+              <div class="actions">
+                <button type="button" (click)="successorDialog.close()">{{ i18n.t('cancel') }}</button>
+                <button type="button" class="primary" (click)="createSuccessor(plan, successorDialog)" [disabled]="!canSubmitSuccessor(plan) || !validApprovalReason(successorReason) || command().busy()">{{ i18n.t('confirm') }}</button>
+              </div>
+            </dialog>
+          </section>
+        }
         @if (canRequestApproval(plan)) {
           <section class="panel stack">
             <h2>{{ i18n.t('bundleRequestApproval') }}</h2>

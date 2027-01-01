@@ -434,5 +434,13 @@
   "bundleApprovalThreshold": "Ngưỡng bản ghi theo chính sách",
   "bundleApprovalHighRisk": "Vượt ngưỡng bản ghi (rủi ro cao)",
   "bundleApprovalRenew": "Gia hạn phạm vi đã hết hạn",
-  "bundleApprovalRenewHelp": "Yêu cầu phê duyệt lại đúng phạm vi chưa thực thi không đổi này để người duyệt độc lập xem xét mới. Lịch sử cũ giữ nguyên bất biến và không khởi chạy thực thi."
+  "bundleApprovalRenewHelp": "Yêu cầu phê duyệt lại đúng phạm vi chưa thực thi không đổi này để người duyệt độc lập xem xét mới. Lịch sử cũ giữ nguyên bất biến và không khởi chạy thực thi.",
+  "bundleParentPlan": "Kế hoạch gói tiền nhiệm",
+  "bundleSuccessorTitle": "Kế hoạch kế nhiệm do đổi chính sách",
+  "bundleSuccessorHelp": "Một chính sách nghiệp vụ mới hơn đang có hiệu lực. Chỉ chọn các mục Pending chắc chắn chưa gửi và ánh xạ đã công bố hiện hành cho các ảnh chụp đã niêm phong không đổi để tạo bản nháp kế nhiệm riêng biệt. Lịch sử kế hoạch cũ giữ nguyên bất biến.",
+  "bundleSuccessorSelectItems": "Chọn các mục chưa gửi để chuyển giao",
+  "bundleSuccessorSelectMappings": "Chọn ánh xạ đã công bố hiện hành cho ảnh chụp không đổi",
+  "bundleSuccessorCreate": "Tạo kế hoạch kế nhiệm",
+  "bundleSuccessorConfirmHelp": "Chỉ chuyển các mục Pending chưa gửi đã chọn sang bản nháp kế nhiệm mới theo chính sách hiện hành. Mục cũ chuyển sang trạng thái Đã chuyển giao và không thể gửi. Cần kiểm tra lại và phê duyệt độc lập mới.",
+  "bundleTransferred": "Đã chuyển giao"
 }

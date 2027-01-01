@@ -434,5 +434,13 @@
   "bundleApprovalThreshold": "Policy record threshold",
   "bundleApprovalHighRisk": "Exceeds record threshold (high risk)",
   "bundleApprovalRenew": "Renew expired scope",
-  "bundleApprovalRenewHelp": "Reauthorize this exact unchanged pre-dispatch scope for a fresh independent decision. Prior history stays immutable and no execution starts."
+  "bundleApprovalRenewHelp": "Reauthorize this exact unchanged pre-dispatch scope for a fresh independent decision. Prior history stays immutable and no execution starts.",
+  "bundleParentPlan": "Predecessor bundle plan",
+  "bundleSuccessorTitle": "Policy-change successor",
+  "bundleSuccessorHelp": "A newer business policy is active. Select only provably never-sent Pending items and current published mappings for the unchanged sealed snapshots to create a distinct successor draft. Predecessor history remains immutable.",
+  "bundleSuccessorSelectItems": "Select never-sent items to transfer",
+  "bundleSuccessorSelectMappings": "Select current published mappings for unchanged snapshots",
+  "bundleSuccessorCreate": "Create policy-change successor",
+  "bundleSuccessorConfirmHelp": "Transfers only the selected never-sent Pending items to a new Draft successor under the current policy. Predecessor items become Transferred and non-dispatchable. Fresh validation and independent approval are required.",
+  "bundleTransferred": "Transferred"
 }

@@ -4,9 +4,12 @@ import { expect, test } from '@playwright/test';
 // Requires COAEQUO_STACK_URL, COAEQUO_T05_PLAN_ID, and COAEQUO_T05_EXPIRED_APPROVAL_ID.
 test.use({ actionTimeout: 25_000, navigationTimeout: 25_000, trace: 'off', screenshot: 'off', video: 'off' });
 
-test('full T05 live-browser independent approval and ADR0051 pre-dispatch renewal without dispatch', async ({ browser, baseURL }) => {
+test('full T05 live-browser independent approval, ADR0051 renewal, and policy-change successor without dispatch', async ({ browser, baseURL }) => {
   const planId = process.env['COAEQUO_T05_PLAN_ID'];
   const expiredApprovalId = process.env['COAEQUO_T05_EXPIRED_APPROVAL_ID'];
+  const successorPredPlanId = process.env['COAEQUO_T05_SUCCESSOR_PRED_ID'];
+  const successorNewMapId = process.env['COAEQUO_T05_SUCCESSOR_MAP_ID'];
+  const successorSnapshotId = process.env['COAEQUO_T05_SUCCESSOR_SNAP_ID'];
   test.skip(!planId || !expiredApprovalId, 'Set COAEQUO_T05_PLAN_ID and COAEQUO_T05_EXPIRED_APPROVAL_ID from the live T05 harness.');
 
   const requesterContext = await browser.newContext({
@@ -81,6 +84,52 @@ test('full T05 live-browser independent approval and ADR0051 pre-dispatch renewa
     await renewApproveDialog.getByRole('button', { name: 'Confirm' }).click();
     expect((await renewDecided).status()).toBe(200);
     await expect(approver.getByRole('heading', { name: 'Approval receipt' })).toBeVisible();
+
+    // 5. T05-B: Policy-change successor created, validated, requested, and independently approved in real UI.
+    if (successorPredPlanId && successorNewMapId && successorSnapshotId) {
+      await requester.goto(`/bundle-plans/${successorPredPlanId}`);
+      await expect(requester.getByRole('heading', { name: 'Policy-change successor' })).toBeVisible();
+      await requester.getByRole('checkbox').first().check();
+      await requester.locator(`#successor-map-${successorSnapshotId}`).selectOption(successorNewMapId);
+      await requester.getByRole('button', { name: 'Create policy-change successor', exact: true }).click();
+      const succDialog = requester.getByRole('dialog', { name: 'Create policy-change successor' });
+      await succDialog.getByRole('textbox', { name: 'Reason' }).fill('Live E2E policy-change successor');
+      const succCreated = requester.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/successors'));
+      await succDialog.getByRole('button', { name: 'Confirm' }).click();
+      const succRes = await succCreated;
+      expect(succRes.status()).toBe(201);
+      const succPlan = await succRes.json() as { id: string; parentPlanId: string };
+      expect(succPlan.parentPlanId).toBe(successorPredPlanId);
+      await expect(requester).toHaveURL(new RegExp(`/bundle-plans/${succPlan.id}$`));
+      await expect(requester.getByRole('link', { name: successorPredPlanId, exact: true })).toBeVisible();
+
+      // Validate successor in UI (only transferred row materialized!)
+      const succValidated = requester.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/validate'));
+      await requester.getByRole('button', { name: 'Validate bundle', exact: true }).click();
+      const succValRes = await succValidated;
+      expect(succValRes.status()).toBe(200);
+      expect(await succValRes.json()).toMatchObject({ total: 1, eligible: 1, held: 0, rejected: 0 });
+
+      // Request independent approval on successor in UI
+      await requester.getByRole('button', { name: 'Request bundle approval', exact: true }).click();
+      const succReqDialog = requester.getByRole('dialog', { name: 'Request bundle approval' });
+      await succReqDialog.getByRole('textbox', { name: 'Reason' }).fill('Live E2E successor approval request');
+      const succAppReq = requester.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/approval-requests'));
+      await succReqDialog.getByRole('button', { name: 'Confirm' }).click();
+      const succAppRes = await succAppReq;
+      expect(succAppRes.status()).toBe(200);
+      const succApp = await succAppRes.json() as { id: string };
+
+      // Independent Approver approves successor in UI
+      await approver.goto(`/bundle-approvals/${succApp.id}`);
+      await approver.getByRole('button', { name: 'Approve exact scope', exact: true }).click();
+      const succDecDialog = approver.getByRole('dialog', { name: 'Approve exact scope' });
+      await succDecDialog.getByRole('textbox', { name: 'Reason' }).fill('Live E2E successor independent approval');
+      const succDecided = approver.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/decision'));
+      await succDecDialog.getByRole('button', { name: 'Confirm' }).click();
+      expect((await succDecided).status()).toBe(200);
+      await expect(approver.getByRole('heading', { name: 'Approval receipt' })).toBeVisible();
+    }
   } finally {
     await requesterContext.close();
     await approverContext.close();

@@ -235,3 +235,73 @@ test('validated bundle list labels only recorded validation and asks the reader 
   await expect(page.getByText('Đã ghi nhận kiểm tra; mở chi tiết để xác minh lại.',{exact:true})).toHaveCount(2);
   check();
 });
+
+test('stale policy on approved bundle creates policy-change successor for selected pending items only', async ({ page }) => {
+  const newerPolicy = { revisionId: 'policy-r5', revision: 5, digest: '9'.repeat(64) };
+  const oldPlan = {
+    ...summary, id: 'bundle-old', state: 'Approved', version: 4, isStale: true, allowedActions: [],
+    contentHash: 'e'.repeat(64), manifestHash: 'd'.repeat(64), total: 2, eligible: 1, held: 1,
+    members: [member('member-1', course, 'write_input', 'map-old')],
+    impact: [],
+  };
+  const newMapping = {
+    id: 'map-new', name: 'Course map rev 5', snapshotId: course.id, entityKind: 'course',
+    policy: newerPolicy, revision: 2, publishedVersion: 2, status: 'Published',
+  };
+  const successorDraft = {
+    ...summary, id: 'bundle-succ', parentPlanId: 'bundle-old', state: 'Draft', version: 1, isStale: false,
+    policyRevisionId: newerPolicy.revisionId, policyRevision: newerPolicy.revision, policyDigest: newerPolicy.digest,
+    allowedActions: ['validate'], members: [], impact: [],
+  };
+  const requests: any[] = [];
+  const check = await setupApi(page, {
+    'GET /typed-mappings/policy': newerPolicy,
+    'GET /bundle-plans/bundle-old': oldPlan,
+    'GET /bundle-plans/bundle-old/items': pageOf([
+      { id: 'item-pending', memberId: 'member-1', sourceRow: 2, entityKind: 'course', state: 'Pending', operation: 'create', logicalDigest: 'a'.repeat(64) },
+      { id: 'item-held', memberId: 'member-1', sourceRow: 3, entityKind: 'course', state: 'Held', operation: 'none', reasonCode: 'natural_identity_invalid' },
+    ]),
+    'GET /bundle-plans/bundle-old/dependencies': pageOf([]),
+    'GET /typed-mappings': pageOf([newMapping]),
+    'POST /bundle-plans/bundle-old/successors': req => { requests.push(req.postDataJSON()); return successorDraft; },
+    'GET /bundle-plans/bundle-succ': successorDraft,
+  });
+  await page.goto('/bundle-plans/bundle-old');
+  await expect(page.getByRole('heading', { name: 'Policy-change successor' })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: /item-held/ })).toHaveCount(0);
+  await page.getByRole('checkbox', { name: /item-pending/ }).check();
+  await page.locator(`#successor-map-${course.id}`).selectOption('map-new');
+  await page.getByRole('button', { name: 'Create policy-change successor', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create policy-change successor' });
+  await dialog.getByRole('textbox', { name: 'Reason', exact: true }).fill('Policy rev 5 transfer');
+  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0]).toMatchObject({
+    expectedPlanVersion: 4, selectedItemIds: ['item-pending'],
+    policyRevisionId: 'policy-r5', policyRevision: 5, policyDigest: '9'.repeat(64),
+    mappings: [{ snapshotId: course.id, mappingId: 'map-new', mappingVersion: 2 }],
+    reason: 'Policy rev 5 transfer',
+  });
+  expect(requests[0].requestFingerprint).toMatch(/^[0-9a-f]{64}$/);
+  await expect(page).toHaveURL(/\/bundle-plans\/bundle-succ$/);
+  await expect(page.getByRole('link', { name: 'bundle-old', exact: true })).toBeVisible();
+  check();
+});
+
+test('rejected bundle with newer policy never offers policy-change successor', async ({ page }) => {
+  const newerPolicy = { revisionId: 'policy-r5', revision: 5, digest: '9'.repeat(64) };
+  const rejectedPlan = {
+    ...summary, id: 'bundle-rej', state: 'Rejected', version: 4, isStale: true, allowedActions: [],
+    contentHash: 'e'.repeat(64), members: [], impact: [],
+  };
+  const check = await setupApi(page, {
+    'GET /typed-mappings/policy': newerPolicy,
+    'GET /bundle-plans/bundle-rej': rejectedPlan,
+    'GET /bundle-plans/bundle-rej/items': pageOf([]),
+    'GET /bundle-plans/bundle-rej/dependencies': pageOf([]),
+  });
+  await page.goto('/bundle-plans/bundle-rej');
+  await expect(page.getByText('bundle-rej', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Policy-change successor' })).toHaveCount(0);
+  check();
+});

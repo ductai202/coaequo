@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiClient, Page, part } from '../../core/api-client';
-import { BundleApprovalView, BundleCreateMember, BundleDependency, BundleItem, BundlePlanDetail, BundlePlanSummary, BusinessPolicyPin, ConnectionView, DatasetView, SnapshotView, TypedMappingListItem } from '../../core/contracts';
+import { BundleApprovalView, BundleCreateMember, BundleDependency, BundleItem, BundleMember, BundlePlanDetail, BundlePlanSummary, BusinessPolicyPin, ConnectionView, DatasetView, SnapshotView, TypedMappingListItem } from '../../core/contracts';
 import { LocaleService, MessageKey } from '../../core/locale-service';
 import { allows } from '../../core/permissions';
 import { Command, PagedResource, Resource } from '../../core/resource';
@@ -41,8 +41,12 @@ export class BundlePlansComponent {
   protected readonly maxMembers = 12;
   protected readonly maxRows = 500;
   protected approvalReason = '';
+  protected successorReason = '';
+  protected selectedTransferItems = new Set<string>();
+  protected successorMappings = new Map<string, string>();
   protected readonly validApprovalReason = validApprovalReason;
   private approvalOpener: HTMLElement | null = null;
+  private successorOpener: HTMLElement | null = null;
   private epoch = 0;
 
   constructor() {
@@ -60,6 +64,7 @@ export class BundlePlansComponent {
     this.detail.data.set(null); this.policy.data.set(null); this.connections.data.set(null); this.datasets.data.set(null);
     this.mappings.data.set(null); this.plans.data.set(null); this.items.data.set(null); this.dependencies.data.set(null);
     this.connectionId = ''; this.selectedMappings.clear(); this.selectedEvidence.clear(); this.approvalReason = '';
+    this.successorReason = ''; this.selectedTransferItems.clear(); this.successorMappings.clear();
   }
   private cleanErrors(): void {
     for (const resource of [this.plans, this.detail, this.policy, this.connections, this.datasets, this.mappings, this.items, this.dependencies]) resource.error.set(null);
@@ -83,7 +88,12 @@ export class BundlePlansComponent {
       this.clearAll(); return;
     }
     const plan = this.detail.data();
-    if (id && plan?.id === id && this.hasResults(plan)) await this.loadResults();
+    if (id && plan?.id === id && this.hasResults(plan)) {
+      await this.loadResults();
+      if (epoch === this.epoch && this.canOfferSuccessor(plan)) {
+        await this.mappings.refresh(() => this.api.sourcePage<TypedMappingListItem>('/typed-mappings'));
+      }
+    }
   }
   protected targets(): readonly ConnectionView[] {
     return (this.connections.data()?.items ?? []).filter(c => c.kind === 'LearnerSimulator' && c.status === 'Ready');
@@ -200,6 +210,77 @@ export class BundlePlansComponent {
     dialog.close();
     await cmd.run(() => this.api.post<BundleApprovalView>(`/bundle-plans/${part(plan.id)}/approval-requests`,body), async result => {
       if (epoch === this.epoch) await this.router.navigate(['/bundle-approvals',result.id]);
+    });
+    if (epoch === this.epoch) this.handleCommand(cmd);
+  }
+  protected canOfferSuccessor(plan: BundlePlanDetail): boolean {
+    const pin = this.policy.data();
+    return this.engineer() && plan.planShape === 2 && plan.id === this.id() &&
+      ['Validated', 'AwaitingApproval', 'Approved'].includes(plan.state) &&
+      validPolicy(pin) && !this.policy.loading() && !this.policy.error() &&
+      pin.revision > plan.policyRevision && pin.revisionId !== plan.policyRevisionId;
+  }
+  protected transferableItems(): readonly BundleItem[] {
+    return (this.items.data()?.items ?? []).filter(i => i.state === 'Pending');
+  }
+  protected writeMembers(plan: BundlePlanDetail): readonly BundleMember[] {
+    return plan.members.filter(m => m.inputRole === 'write_input');
+  }
+  protected successorMappingOptions(member: BundleMember): readonly TypedMappingListItem[] {
+    return (this.mappings.data()?.items ?? []).filter(m => m.snapshotId === member.snapshotId &&
+      m.entityKind === member.entityKind && m.status === 'Published' &&
+      Number.isSafeInteger(m.publishedVersion) && m.publishedVersion === m.revision &&
+      (m.publishedVersion ?? 0) > 0 && samePolicy(m.policy, this.policy.data()));
+  }
+  protected toggleTransferItem(itemId: string, checked: boolean): void {
+    if (checked) this.selectedTransferItems.add(itemId); else this.selectedTransferItems.delete(itemId);
+  }
+  protected chooseSuccessorMapping(snapshotId: string, mappingId: string): void {
+    if (!mappingId) this.successorMappings.delete(snapshotId); else this.successorMappings.set(snapshotId, mappingId);
+  }
+  protected canSubmitSuccessor(plan: BundlePlanDetail): boolean {
+    if (!this.canOfferSuccessor(plan) || this.command().busy() || this.selectedTransferItems.size === 0) return false;
+    const available = new Set(this.transferableItems().map(i => i.id));
+    if ([...this.selectedTransferItems].some(id => !available.has(id))) return false;
+    return this.writeMembers(plan).every(m => {
+      const chosen = this.successorMappings.get(m.snapshotId);
+      return !!chosen && this.successorMappingOptions(m).some(opt => opt.id === chosen);
+    });
+  }
+  protected openSuccessor(plan: BundlePlanDetail, dialog: HTMLDialogElement, opener: HTMLElement): void {
+    if (!this.canSubmitSuccessor(plan)) return;
+    this.successorReason = ''; this.successorOpener = opener; dialog.showModal();
+  }
+  protected restoreSuccessorFocus(): void { this.successorOpener?.focus(); this.successorOpener = null; }
+  private async computeFingerprint(payload: string): Promise<string> {
+    if (globalThis.crypto?.subtle) {
+      const bytes = new TextEncoder().encode(payload);
+      const hash = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+      return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+    }
+    let acc = 0x811c9dc5;
+    for (let i = 0; i < payload.length; i++) acc = Math.imul(acc ^ payload.charCodeAt(i), 0x01000193) >>> 0;
+    return acc.toString(16).padStart(8, '0').repeat(8);
+  }
+  protected async createSuccessor(plan: BundlePlanDetail, dialog: HTMLDialogElement): Promise<void> {
+    const pin = this.policy.data(), epoch = this.epoch, cmd = this.command();
+    if (!this.canSubmitSuccessor(plan) || !validPolicy(pin) || !validApprovalReason(this.successorReason)) return;
+    const selectedItemIds = [...this.selectedTransferItems].sort();
+    const mappings = this.writeMembers(plan).map(m => {
+      const opt = this.successorMappingOptions(m).find(o => o.id === this.successorMappings.get(m.snapshotId))!;
+      return { snapshotId: m.snapshotId, mappingId: opt.id, mappingVersion: opt.publishedVersion! };
+    }).sort((a, b) => a.snapshotId.localeCompare(b.snapshotId));
+    const reason = this.successorReason.trim();
+    const requestFingerprint = await this.computeFingerprint(JSON.stringify({
+      predecessor: plan.id, version: plan.version, policy: pin, selectedItemIds, mappings, reason,
+    }));
+    const body = {
+      expectedPlanVersion: plan.version, requestFingerprint, selectedItemIds,
+      policyRevisionId: pin.revisionId, policyRevision: pin.revision, policyDigest: pin.digest, mappings, reason,
+    };
+    dialog.close();
+    await cmd.run(() => this.api.post<BundlePlanDetail>(`/bundle-plans/${part(plan.id)}/successors`, body), async created => {
+      if (epoch === this.epoch) await this.router.navigate(['/bundle-plans', created.id]);
     });
     if (epoch === this.epoch) this.handleCommand(cmd);
   }

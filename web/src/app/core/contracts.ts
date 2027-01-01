@@ -128,7 +128,7 @@ export interface BundleCreateMember { snapshotId: string; mappingId?: string; ma
 export interface BundlePlanSummary extends ActionResource {
   id: string; planShape: 2; state: 'Draft' | 'Validating' | 'Validated' | 'AwaitingApproval' | 'Approved' | 'Rejected'; version: number; createdBy: string; createdAt: string;
   targetConnectionId: string; namespaceId: string; learnerContract: string; typedContract: string; atomicParentPreconditions: boolean;
-  policyRevisionId: string; policyRevision: number; policyDigest: string; contentHash?: string | null; manifestHash?: string | null; approvalId?: string | null; digestContract: string;
+  policyRevisionId: string; policyRevision: number; policyDigest: string; contentHash?: string | null; manifestHash?: string | null; approvalId?: string | null; parentPlanId?: string | null; digestContract: string;
   total: number; eligible: number; held: number; blocked: number; unchanged: number; duplicate: number; rejected: number; isStale: boolean;
 }
 export interface BundleMember {
@@ -140,7 +140,7 @@ export interface BundleMember {
 export interface BundleImpact { entityKind: string; create: number; update: number; unchanged: number; held: number; blocked: number; duplicate: number; rejected: number; total: number; }
 export interface BundlePlanDetail extends BundlePlanSummary { members: readonly BundleMember[]; impact: readonly BundleImpact[]; }
 export interface BundleItem {
-  id: string; memberId: string; sourceRow: number; entityKind: string; state: 'Pending' | 'Held' | 'Blocked' | 'Unchanged' | 'Duplicate';
+  id: string; memberId: string; sourceRow: number; entityKind: string; state: 'Pending' | 'Held' | 'Blocked' | 'Unchanged' | 'Duplicate' | 'Transferred';
   operation: 'create' | 'update' | 'unchanged' | 'none'; reasonCode?: string | null; logicalDigest?: string | null;
   caseId?: string | null; caseVersion?: number | null; expectedTargetVersion?: number | null; duplicateOfItemId?: string | null;
 }

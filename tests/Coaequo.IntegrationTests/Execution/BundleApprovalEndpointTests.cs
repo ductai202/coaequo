@@ -594,12 +594,36 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
             return await v.Content.ReadFromJsonAsync<JsonElement>(ct);
         }
 
-        // Plan 1: Validated, ready for browser Engineer -> Approver approval flow.
-        var plan1=await MakeValidatedPlanAsync();
+        // Plan 3: Created & validated under old policy, then a newer policy is activated + new mapping published
+        // so browser Engineer can exercise the full T05-B policy-change successor UI flow!
+        var plan3=await MakeValidatedPlanAsync();
+        var plan3Id=plan3.GetProperty("id").GetGuid();
+        var policyNext=(await policyService.ActivateSyntheticAsync(stewardship,policy.Revision,250,"E2E newer policy for successor",ct)).Pin;
+        using var mapCreateNext=await engine.PostAsJsonAsync("/api/v1/typed-mappings",new{snapshotId=snap.Id,name="E2E map next "+simDbName,expectedPolicy=policyNext},ct);
+        Assert.Equal(HttpStatusCode.Created,mapCreateNext.StatusCode);
+        var mapNextId=(await mapCreateNext.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();long revNext=1;
+        foreach(var f in new[]{"courseCode","courseRevision","title"})
+        {
+            using var dec=await engine.PostAsJsonAsync($"/api/v1/typed-mappings/{mapNextId}/decisions",new{targetField=f,decision="Accept",expectedVersion=revNext,reason="E2E next rule"},ct);
+            Assert.Equal(HttpStatusCode.OK,dec.StatusCode);revNext++;
+        }
+        using var pubNext=await engine.PostAsJsonAsync($"/api/v1/typed-mappings/{mapNextId}/publish",new{expectedVersion=revNext,expectedPolicy=policyNext,reason="E2E next publish"},ct);
+        Assert.Equal(HttpStatusCode.OK,pubNext.StatusCode);
+        var mapNextVer=(await pubNext.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("publishedVersion").GetInt64();
+        // Recreate Plan 1 & Plan 2 under current policyNext so Steps 1-4 run against current policy while Plan 3 stays stale (policy.Revision < policyNext.Revision)!
+        async Task<JsonElement> MakeValidatedUnderNextAsync()
+        {
+            using var c=await engine.PostAsJsonAsync("/api/v1/bundle-plans",new{targetConnectionId=tgtId,policyRevisionId=policyNext.RevisionId,
+                policyRevision=policyNext.Revision,policyDigest=policyNext.Digest,members=new[]{new{snapshotId=snap.Id,mappingId=mapNextId,mappingVersion=mapNextVer}}},ct);
+            Assert.Equal(HttpStatusCode.Created,c.StatusCode);
+            var d=await c.Content.ReadFromJsonAsync<JsonElement>(ct);var id=d.GetProperty("id").GetGuid();
+            using var v=await engine.PostAsJsonAsync($"/api/v1/bundle-plans/{id}/validate",new{expectedVersion=d.GetProperty("version").GetInt64()},ct);
+            Assert.Equal(HttpStatusCode.OK,v.StatusCode);
+            return await v.Content.ReadFromJsonAsync<JsonElement>(ct);
+        }
+        var plan1=await MakeValidatedUnderNextAsync();
         var plan1Id=plan1.GetProperty("id").GetGuid();
-
-        // Plan 2: Approved then expired, ready for browser ADR0051 renewal -> Approver flow.
-        var plan2=await MakeValidatedPlanAsync();
+        var plan2=await MakeValidatedUnderNextAsync();
         using var req2=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{plan2.GetProperty("id").GetGuid()}/approval-requests",
             new{expectedPlanVersion=plan2.GetProperty("version").GetInt64(),contentHash=plan2.GetProperty("contentHash").GetString(),reason="E2E pre-expired"},ct);
         Assert.Equal(HttpStatusCode.OK,req2.StatusCode);
@@ -615,13 +639,16 @@ public sealed class BundleApprovalEndpointTests(SourcesIntegrationFixture fixtur
         var repoRoot=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","..","..","..",".."));
         var browserDir=Path.Combine(repoRoot,"tests","browser");
         var psi=new System.Diagnostics.ProcessStartInfo("node",
-            "node_modules/@playwright/test/cli.js test bundle-approval.stack.spec.ts --config=../../artifacts/typed-ui-run/playwright.config.ts --project=chromium-stack --workers=1 --timeout=30000")
+            "node_modules/@playwright/test/cli.js test bundle-approval.stack.spec.ts --config=../../artifacts/typed-ui-run/playwright.config.ts --project=chromium-stack --workers=1 --timeout=45000")
         {
             WorkingDirectory=browserDir,RedirectStandardOutput=true,RedirectStandardError=true,UseShellExecute=false
         };
         psi.Environment["COAEQUO_STACK_URL"]=stackUrl;
         psi.Environment["COAEQUO_T05_PLAN_ID"]=plan1Id.ToString("D");
         psi.Environment["COAEQUO_T05_EXPIRED_APPROVAL_ID"]=expiredId.ToString("D");
+        psi.Environment["COAEQUO_T05_SUCCESSOR_PRED_ID"]=plan3Id.ToString("D");
+        psi.Environment["COAEQUO_T05_SUCCESSOR_MAP_ID"]=mapNextId.ToString("D");
+        psi.Environment["COAEQUO_T05_SUCCESSOR_SNAP_ID"]=snap.Id.ToString("D");
         using var proc=System.Diagnostics.Process.Start(psi)!;
         var stdout=await proc.StandardOutput.ReadToEndAsync(ct);
         var stderr=await proc.StandardError.ReadToEndAsync(ct);
