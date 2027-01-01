@@ -40,20 +40,20 @@ import { BadgeComponent, FeedbackComponent, TableComponent } from '../../shared/
           <h2 id="register-connection">{{ i18n.t('addConnection') }}</h2>
           <form class="stack" (ngSubmit)="register()">
             <div class="form-grid">
-              <label class="form-field">{{ i18n.t('name') }}<input name="name" [(ngModel)]="name" required maxlength="120"></label>
+              <label class="form-field">{{ i18n.t('name') }}<input name="name" [(ngModel)]="name" [disabled]="create.busy()" required maxlength="120"></label>
               <label class="form-field">{{ i18n.t('adapter') }}
-                <select name="kind" [ngModel]="kind" (ngModelChange)="changeKind($event)"><option value="CsvSource">{{ i18n.t('adapterCsv') }}</option><option value="LearnerSimulator">{{ i18n.t('adapterSimulator') }}</option></select>
+                <select name="kind" [ngModel]="kind" [disabled]="create.busy()" (ngModelChange)="changeKind($event)"><option value="CsvSource">{{ i18n.t('adapterCsv') }}</option><option value="LearnerSimulator">{{ i18n.t('adapterSimulator') }}</option></select>
               </label>
               @if (kind === 'CsvSource') {
-                <label class="checkbox"><input type="checkbox" name="typedSource" [(ngModel)]="typedSource" (ngModelChange)="resetTyped()"> {{ i18n.t('typedSourceOption') }}</label>
+                <label class="checkbox"><input type="checkbox" name="typedSource" [(ngModel)]="typedSource" [disabled]="create.busy()" (ngModelChange)="resetTyped()"> {{ i18n.t('typedSourceOption') }}</label>
                 @if (typedSource) {
                   <label class="form-field">{{ i18n.t('sourceSystem') }}
-                    <select name="sourceSystem" [(ngModel)]="sourceSystem" required>
+                    <select name="sourceSystem" [(ngModel)]="sourceSystem" [disabled]="create.busy()" required>
                       <option value="">{{ i18n.t('choose') }}</option><option value="LegacyTms">{{ i18n.t('legacyTms') }}</option><option value="LegacyLms">{{ i18n.t('legacyLms') }}</option><option value="TargetExport">{{ i18n.t('targetExport') }}</option>
                     </select>
                   </label>
                   <label class="form-field">{{ i18n.t('recordType') }}
-                    <select name="entityKind" [(ngModel)]="entityKind" required>
+                    <select name="entityKind" [(ngModel)]="entityKind" [disabled]="create.busy()" required>
                       <option value="">{{ i18n.t('choose') }}</option><option value="learner">{{ i18n.t('entityLearners') }}</option><option value="course">{{ i18n.t('entityCourses') }}</option><option value="enrollment">{{ i18n.t('entityEnrollments') }}</option>
                     </select>
                   </label>
@@ -61,7 +61,7 @@ import { BadgeComponent, FeedbackComponent, TableComponent } from '../../shared/
               }
               @if (kind === 'LearnerSimulator') {
                 <label class="form-field">{{ i18n.t('destination') }}
-                  <select name="targetNamespace" [(ngModel)]="targetNamespace">
+                  <select name="targetNamespace" [(ngModel)]="targetNamespace" [disabled]="create.busy()">
                     <option value="primary">primary</option><option value="secondary">secondary</option><option value="nonidempotent">nonidempotent</option>
                   </select>
                 </label>
@@ -96,7 +96,7 @@ export class ConnectionsComponent {
   protected refresh(): void { void this.connections.refresh(() => this.api.sourcePage<ConnectionView>('/connections')); }
   protected more(): void { void this.connections.append(cursor => this.api.sourcePage<ConnectionView>('/connections', cursor)); }
   protected register(): void {
-    if (!this.canCreate() || !this.name.trim() || (this.kind === 'CsvSource' && this.typedSource && (!this.sourceSystem || !this.entityKind))) return;
+    if (this.create.busy() || !this.canCreate() || !this.name.trim() || (this.kind === 'CsvSource' && this.typedSource && (!this.sourceSystem || !this.entityKind))) return;
     const body = { name: this.name.trim(), kind: this.kind,
       ...(this.kind === 'LearnerSimulator' ? { targetNamespace: this.targetNamespace } : {}),
       ...(this.kind === 'CsvSource' && this.typedSource ? { sourceSystem: this.sourceSystem, entityKind: this.entityKind } : {}) };
