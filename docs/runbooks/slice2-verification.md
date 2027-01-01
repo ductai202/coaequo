@@ -251,3 +251,20 @@ ADR0055 owner A, commit `4d4fc89`: no per-item direct override, only supported p
 | Synthetic approval + no dispatch | 1/1 21.097s, final 1/1 21.611s: V1 flag true in fixture still returns 404 for V2 start; original scoped DB guards reject state/effect admission. Owner-only rolled-back structural wire probes on real synthetic approved item: valid insert, wrong tenant/approval/logical digest and selected=false rejected, update/delete rejected; zero wire/parent rows after rollback, zero effects/attempts/links/target receipts. No actual writer or authorization. Parent FK catalog validated; positive two-parent runtime receipt not yet proven. |
 
 Final full unit 149/149 (0.960s), architecture 4/4 (5.167s), zero failures/errors/skips. Focused integration rebuild for new structural tests 0/0 (11.68s). This is foundation-level validation only, not claims of active typed dispatch, actual parent atomic commit, production-readiness, full S02 acceptance or remote CI. No user database upgraded, no real target calls and no push. Existing V1 config flag unchanged outside fixture. No in-place amendment of a recorded migration; subsequent activation requires reviewed additive evidence and gate. The 015b live T05 browser result remains separate prior-state evidence.
+
+
+## T06.3B pure logical-v2 reference contract (2027-01-01 20:38 VN)
+
+Commit `94aee46` introduces an isolated `BundleHashV2` serializer with explicit plan and intent domains and a distinct immutable `ExistingLinkPin`. The v1 serializer and its Dependency shape are unchanged. Separating canonical layouts costs duplicated format maintenance but prevents implicit null/new properties changing historical approved hashes; future persisted contract selection must explicitly distinguish the versions. V2 computes the intent digest from its own canonical bytes rather than trusting a mutable v1 item digest. Both plan and intent bind the exact tenant, namespace, typed identity, source connection/external ID, historical parent plan/item, target ID/version, and supplied provenance/readback digests. The digests identify evidence, not proof that the reader validated it: no runtime callers, no authority, no database writes, and no activation.
+
+Independent fixed JSON/UTF-8 SHA256 vector for a mixed planned course and historical learner link:
+- intent `8b49c4bc9b7f3e7d62e8abe921ed31465992223332c06e82ba0ac94a61134519`
+- plan `76e01d048c067f10c116e5316c81a0e3249c528c86a28ee041583b8487bed496`
+
+| Gate | Observed |
+| --- | --- |
+| Initial TDD | Stub Release build 0 warnings/errors, 3/3 expected RED (0.410s). Initial GREEN 5/5 digest cases including two legacy goldens (0.421s); full unit 153/153 (1.869s). |
+| Independent review hardening | Astra 6.2 identified duplicate snapshot, empty header scope even without items, and eligible enrollment without atomic parent preconditions. Three independent tests reproduced all failures (3/6 tests failed, 0.354s), then all three were fixed. |
+| Final verification | Focused Release build 0 warnings/errors (20.76s); 8/8 digest cases (0.420s), including legacy v1 exact goldens and six v2 tests; full unit 156/156 (1.316s), no errors/failures/skips/not run. Astra 6.2 re-review GO for pure stage only. |
+
+Additional tests bind each independently changeable reference fact to the intent and plan; mismatched tenant/namespace/kind/identity, malformed ID/digest, missing/extraneous/duplicate edge and pin, wrong reference kind, or contradictory capability cannot serialize. Reordering an otherwise valid graph is stable; existing v1 item bytes/digest remain untouched. The fixture is hand-specified synthetic structure, not independently retrieved current learner proof. No actual PostgreSQL migration `016a`, persisted contract selection, approval verification integration, target capability/readback verification, live synthetic flow or hosted CI was run in this milestone. Next gate is additive dual-version persistence and verification with populated upgrade evidence, then real read-only existing-link verification. Keep the runtime at the inert 016 foundation until the staged gates pass.
