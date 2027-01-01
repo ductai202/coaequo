@@ -5,6 +5,7 @@ using System.Text.Json;
 using Coaequo.Api;
 using Coaequo.IntegrationTests.Sources;
 using Coaequo.Modules.Access.Contracts;
+using Coaequo.Modules.Execution.Domain;
 using Coaequo.Modules.Execution.Infrastructure;
 using Coaequo.Modules.Infrastructure.Persistence;
 using Coaequo.Modules.Review.Application;
@@ -34,7 +35,7 @@ namespace Coaequo.IntegrationTests.Execution;
 public sealed class HistoricalBundleMigrationTests
 {
     [Fact]
-    public async Task Populated_v2_bundle_and_legacy_approval_scope_survive_014_015_015a()
+    public async Task Populated_v2_approval_renewal_and_successor_history_survive_014_015_015a()
     {
         var ct=TestContext.Current.CancellationToken;
         await using var fixture=new SourcesIntegrationFixture();
@@ -155,6 +156,68 @@ public sealed class HistoricalBundleMigrationTests
             expectedPlanVersion=renewed.GetProperty("planVersion").GetInt64(),expectedApprovalVersion=renewed.GetProperty("approvalVersion").GetInt64(),
             contentHash=renewed.GetProperty("contentHash").GetString(),decision="approve",reason="Historical independent renewal approval"},ct))
             Assert.Equal(HttpStatusCode.OK,decided.StatusCode);
+        // Stage a genuine policy change and exact 015 predecessor/successor lineage, with no possible target write.
+        var policy2=await policyService.ActivateSyntheticAsync(stewardship,policy.Revision,90,"Historical next synthetic policy",ct);
+        using var map2=await engine.PostAsJsonAsync("/api/v1/typed-mappings",new{snapshotId=snap.Id,name="Historical revised mapping",expectedPolicy=policy2.Pin},ct);
+        Assert.Equal(HttpStatusCode.Created,map2.StatusCode);
+        var mapId2=(await map2.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("id").GetGuid();long rev2=1;
+        foreach(var field in new[]{"courseCode","courseRevision","title"}){
+            using var decision=await engine.PostAsJsonAsync($"/api/v1/typed-mappings/{mapId2}/decisions",new{targetField=field,decision="Accept",expectedVersion=rev2++,reason="Historical revised field"},ct);
+            Assert.Equal(HttpStatusCode.OK,decision.StatusCode);
+        }
+        using var published2=await engine.PostAsJsonAsync($"/api/v1/typed-mappings/{mapId2}/publish",new{expectedVersion=rev2,expectedPolicy=policy2.Pin,reason="Historical published successor mapping"},ct);
+        Assert.Equal(HttpStatusCode.OK,published2.StatusCode);
+        var mapView2=await published2.Content.ReadFromJsonAsync<JsonElement>(ct);
+        var mapVersion2=mapView2.GetProperty("publishedVersion").GetInt64();var mapHash2=mapView2.GetProperty("hash").GetString()!;
+        var successorId=Guid.NewGuid();var transferId=Guid.NewGuid();var fingerprint=BundleHash.Digest("historical synthetic transfer"u8.ToArray());
+        Guid predecessorItemId;long predecessorVersion;
+        await using(var tx=await fixture.Store.OpenAsync(tenant,ct)){
+            await SourcesService.LockAdmissionAsync(tx,ct);
+            var predecessor=await BundleRepository.GetAsync(tx,planId,false,ct);
+            predecessorVersion=predecessor.Version;
+            var member=Assert.Single(await BundleRepository.MembersAsync(tx,planId,ct));
+            var item=Assert.Single(await BundleApprovalRepository.ReadPlanItemsAsync(tx,planId,ct));
+            Assert.Equal("Pending",item.State);predecessorItemId=item.Id;
+            var successorMember=member with{Id=BundleHash.MemberId(successorId,snap.Id),MappingId=mapId2,MappingVersion=mapVersion2,MappingHash=mapHash2};
+            var members=BundleHash.OrderMembers([successorMember]);
+            var successor=predecessor with{Id=successorId,CreatedBy=requester,CreatedAt=DateTime.UtcNow,
+                PolicyRevisionId=policy2.Id,PolicyRevision=policy2.Revision,PolicyDigest=policy2.ContentHash,MemberCount=members.Length,
+                ManifestHash=BundleHash.ManifestHash(members),State="Draft",Version=1,ValidationToken=null,ValidationActorId=null,ContentHash=null,
+                Total=0,Eligible=0,Held=0,Blocked=0,Unchanged=0,Duplicate=0,Rejected=0,ApprovalId=null,ParentPlanId=planId};
+            await BundleRepository.InsertAsync(tx,successor,members,ct);
+            await tx.Connection.ExecuteAsync(new CommandDefinition("""
+                INSERT INTO execution.bundle_plan_transfer(tenant_id,id,predecessor_plan_id,successor_plan_id,plan_shape,request_fingerprint,
+                  reason,requested_by,old_policy_revision_id,old_policy_revision,old_policy_digest,new_policy_revision_id,new_policy_revision,new_policy_digest,selected_count)
+                VALUES(@tenant,@transferId,@planId,@successorId,2,@fingerprint,'Historical synthetic successor',@requester,
+                  @oldId,@oldRev,@oldDigest,@newId,@newRev,@newDigest,1)
+                """,new{tenant,transferId,planId,successorId,fingerprint,requester,oldId=policy.Id,oldRev=policy.Revision,oldDigest=policy.ContentHash,
+                    newId=policy2.Id,newRev=policy2.Revision,newDigest=policy2.ContentHash},tx.Transaction,cancellationToken:ct));
+            await tx.Connection.ExecuteAsync(new CommandDefinition("""
+                INSERT INTO execution.bundle_item_transfer(tenant_id,transfer_id,predecessor_plan_id,predecessor_item_id,successor_plan_id,plan_shape,
+                    member_id,source_snapshot_id,source_row,entity)
+                VALUES(@tenant,@transferId,@planId,@predecessorItemId,@successorId,2,@memberId,@snapshotId,@row,@entity)
+                """,new{tenant,transferId,planId,predecessorItemId,successorId,memberId=member.Id,snapshotId=member.SnapshotId,row=item.SourceRow,entity=item.EntityKind},tx.Transaction,cancellationToken:ct));
+            Assert.Equal(1,await tx.Connection.ExecuteAsync(new CommandDefinition("UPDATE execution.migration_item SET state='Transferred' WHERE tenant_id=@tenant AND plan_id=@planId AND id=@predecessorItemId AND state='Pending'",new{tenant,planId,predecessorItemId},tx.Transaction,cancellationToken:ct)));
+            await tx.CommitAsync(ct);
+        }
+        using(var validatedSuccessor=await engine.PostAsJsonAsync($"/api/v1/bundle-plans/{successorId}/validate",new{expectedVersion=1},ct)){
+            Assert.Equal(HttpStatusCode.OK,validatedSuccessor.StatusCode);
+            var body=await validatedSuccessor.Content.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.Equal(1,body.GetProperty("eligible").GetInt32());Assert.Equal(planId,body.GetProperty("parentPlanId").GetGuid());
+        }
+        var successorApproval=Guid.NewGuid();
+        await using(var tx=await fixture.Store.OpenAsync(tenant,ct)){
+            var plan=await BundleRepository.GetAsync(tx,successorId,false,ct);
+            var scope=BundleApprovalScope.Create(new(tenant,successorId,plan.TargetConnectionId,plan.NamespaceId,plan.ManifestHash,plan.ContentHash!,BundleHash.Contract,policy2.Pin),policy2,
+                new(plan.Total,plan.Eligible,plan.Held,plan.Blocked,plan.Unchanged,plan.Duplicate,plan.Rejected),await BundleApprovalRepository.ReadPlanItemsAsync(tx,successorId,ct));
+            await Stage015ReceiptAsync(tx,successorApproval,plan.Version,scope,requester,null,ct);
+            await tx.CommitAsync(ct);
+        }
+        var successorPending=await approving.GetFromJsonAsync<JsonElement>($"/api/v1/bundle-approvals/{successorApproval}",ct);
+        using(var decided=await approving.PostAsJsonAsync($"/api/v1/bundle-approvals/{successorApproval}/decision",new{
+            expectedPlanVersion=successorPending.GetProperty("planVersion").GetInt64(),expectedApprovalVersion=successorPending.GetProperty("approvalVersion").GetInt64(),
+            contentHash=successorPending.GetProperty("contentHash").GetString(),decision="approve",reason="Historical successor approval"},ct))
+            Assert.Equal(HttpStatusCode.OK,decided.StatusCode);
         var historicalApproval=await ApprovalSnapshotAsync();
         Assert.NotNull(historicalApproval);
         await db.GetService<IMigrator>().MigrateAsync(BundleRequestIdentityMigration.Id,ct);
@@ -164,12 +227,29 @@ public sealed class HistoricalBundleMigrationTests
         Assert.Equal(2,await owner.ExecuteScalarAsync<int>(new CommandDefinition("SELECT count(*)::int FROM review.bundle_approval_scope WHERE tenant_id=@tenant AND plan_id=@planId AND renewal_request_digest IS NULL",new{tenant,planId},cancellationToken:ct)));
         using(var replay=await asking.PostAsJsonAsync($"/api/v1/bundle-approvals/{initial}/renewals",new{
             expectedPlanVersion=historicalPlanVersion,expectedApprovalVersion=historicalApprovalVersion,contentHash=historicalContentHash,reason="Synthetic historical scope"},ct))
-            Assert.Equal(HttpStatusCode.Conflict,replay.StatusCode); // historical request identity is unproven, never fabricate it.
+        {
+            Assert.Equal(HttpStatusCode.Conflict,replay.StatusCode);
+            Assert.Equal("approval_renewal_not_allowed",(await replay.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString());
+        }
+        Assert.Equal(3,await owner.ExecuteScalarAsync<int>(new CommandDefinition("SELECT count(*)::int FROM review.bundle_approval_scope WHERE tenant_id=@tenant AND renewal_request_digest IS NULL",new{tenant},cancellationToken:ct)));
+        Assert.Null(await owner.ExecuteScalarAsync<string?>(new CommandDefinition("SELECT request_payload_digest FROM execution.bundle_plan_transfer WHERE tenant_id=@tenant AND id=@transferId",new{tenant,transferId},cancellationToken:ct)));
+        using(var replay=await asking.PostAsJsonAsync($"/api/v1/bundle-plans/{planId}/successors",new{
+            expectedPlanVersion=predecessorVersion,requestFingerprint=fingerprint,selectedItemIds=new[]{predecessorItemId},policyRevisionId=policy2.Id,
+            policyRevision=policy2.Revision,policyDigest=policy2.ContentHash,mappings=new[]{new{snapshotId=snap.Id,mappingId=mapId2,mappingVersion=mapVersion2}},reason="Historical synthetic successor"},ct))
+        {
+            Assert.Equal(HttpStatusCode.Conflict,replay.StatusCode);
+            Assert.Equal("successor_fingerprint_conflict",(await replay.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString());
+        }
         await db.GetService<IMigrator>().MigrateAsync(BundleRequestIdentityMigration.Id,ct);
         Assert.Equal(historicalApproval,await ApprovalSnapshotAsync());
         Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.target_effect WHERE tenant_id=@tenant",new{tenant}));
         Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.write_attempt WHERE tenant_id=@tenant",new{tenant}));
         Assert.Equal(0,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.entity_link WHERE tenant_id=@tenant",new{tenant}));
+        Assert.Equal("Transferred",await owner.ExecuteScalarAsync<string>("SELECT state FROM execution.migration_item WHERE tenant_id=@tenant AND id=@predecessorItemId",new{tenant,predecessorItemId}));
+        Assert.Equal(1,await owner.ExecuteScalarAsync<int>("SELECT count(*)::int FROM execution.bundle_item_transfer WHERE tenant_id=@tenant AND transfer_id=@transferId",new{tenant,transferId}));
+        await using var targetDb=new NpgsqlConnection(targetCs);await targetDb.OpenAsync(ct);
+        Assert.Equal(0,await targetDb.ExecuteScalarAsync<int>("SELECT count(*)::int FROM simulator.effect_receipt"));
+        Assert.Equal(0,await targetDb.ExecuteScalarAsync<int>("SELECT count(*)::int FROM simulator.typed_effect_receipt"));
 
         HttpClient Client(string label){var c=api.CreateClient();c.DefaultRequestHeaders.Add("X-Approval-Fixture",label);c.DefaultRequestHeaders.Add("X-CSRF-Token",ApprovalAuth.Token);return c;}
         Task<string?> BundleSnapshotAsync()=>owner.ExecuteScalarAsync<string>(new CommandDefinition("""
@@ -180,11 +260,18 @@ public sealed class HistoricalBundleMigrationTests
               'manifest',(SELECT to_jsonb(b) FROM execution.bundle_plan_manifest b WHERE tenant_id=@tenant AND plan_id=@planId))::text
             """,new{tenant,planId},cancellationToken:ct));
         Task<string?> ApprovalSnapshotAsync()=>owner.ExecuteScalarAsync<string>(new CommandDefinition("""
-            SELECT jsonb_build_object('plan',(SELECT to_jsonb(p) FROM execution.migration_plan p WHERE tenant_id=@tenant AND id=@planId),
-              'approval',(SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM review.approval a WHERE tenant_id=@tenant AND plan_id=@planId),
-              'scope',(SELECT jsonb_agg(to_jsonb(s)-'renewal_request_digest' ORDER BY s.approval_id) FROM review.bundle_approval_scope s WHERE tenant_id=@tenant AND plan_id=@planId),
-              'items',(SELECT jsonb_agg(to_jsonb(i) ORDER BY i.approval_id,i.item_id) FROM review.bundle_approval_item i WHERE tenant_id=@tenant AND plan_id=@planId))::text
-            """,new{tenant,planId},cancellationToken:ct));
+            SELECT jsonb_build_object('plans',(SELECT jsonb_agg(to_jsonb(p) ORDER BY p.id) FROM execution.migration_plan p WHERE tenant_id=@tenant),
+              'members',(SELECT jsonb_agg(to_jsonb(m) ORDER BY m.plan_id,m.id) FROM execution.plan_input_member m WHERE tenant_id=@tenant),
+              'migrationItems',(SELECT jsonb_agg(to_jsonb(i) ORDER BY i.plan_id,i.id) FROM execution.migration_item i WHERE tenant_id=@tenant),
+              'intents',(SELECT jsonb_agg(to_jsonb(x) ORDER BY x.plan_id,x.item_id) FROM execution.bundle_item_intent x WHERE tenant_id=@tenant),
+              'manifests',(SELECT jsonb_agg(to_jsonb(b) ORDER BY b.plan_id) FROM execution.bundle_plan_manifest b WHERE tenant_id=@tenant),
+              'approval',(SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM review.approval a WHERE tenant_id=@tenant),
+              'scope',(SELECT jsonb_agg(to_jsonb(s)-'renewal_request_digest' ORDER BY s.approval_id) FROM review.bundle_approval_scope s WHERE tenant_id=@tenant),
+              'items',(SELECT jsonb_agg(to_jsonb(i) ORDER BY i.approval_id,i.item_id) FROM review.bundle_approval_item i WHERE tenant_id=@tenant),
+              'transfers',(SELECT jsonb_agg(to_jsonb(t)-'request_payload_digest' ORDER BY t.id) FROM execution.bundle_plan_transfer t WHERE tenant_id=@tenant),
+              'transferItems',(SELECT jsonb_agg(to_jsonb(t) ORDER BY t.predecessor_item_id) FROM execution.bundle_item_transfer t WHERE tenant_id=@tenant),
+              'policies',(SELECT jsonb_agg(to_jsonb(p) ORDER BY p.revision) FROM review.business_policy_revision p WHERE tenant_id=@tenant))::text
+            """,new{tenant},cancellationToken:ct));
     }
 
     private static async Task Stage015ReceiptAsync(ScopedTransaction tx,Guid approvalId,long version,BundleApprovalScope scope,Guid requester,Guid? predecessor,CancellationToken ct)
