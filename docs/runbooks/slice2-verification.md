@@ -141,3 +141,15 @@ Implemented additive migration `015_bundle_approval_scope.sql` (`BundleApprovalS
 | Angular build + Vitest + Playwright mock UI | Angular production build PASS (4.571s, initial 361.13 kB, `artifacts/t05-ui-build`); Vitest 6/6 PASS (3/3 files); Playwright `bundle-approvals.spec.ts` (16) + `bundle-plans.spec.ts` (16) + `plan-approval.spec.ts` (5) **37/37 PASS** (single worker isolated Edge), including ADR0051 renewal, high-risk threshold badge, rejected-renewal veto, policy-change successor transfer, and rejected-plan successor veto. |
 
 Remaining open gates: independent review and T06–T09 (016 dispatch, reconciliation, full S02 acceptance). No push or production-readiness claim.
+
+
+## T05 review follow-up — independent UI and CI checks (2027-01-01 15:38 VN)
+
+Independent Astra 6.2 read-only review of `15435e2` identified three P1 gaps (successor request replay, renewal response-loss replay and repeatable live-browser CI) and two P2 gaps (expired historical status display and queue read scaling). T05 remains NO-GO pending backend remediation and observed regression evidence.
+
+| Change | Observed evidence | Remaining |
+| --- | --- | --- |
+| `b950590` expired historical approval UI status | Added read-only mocked EN/VI list/detail test. Actual RED 1/1 failed (missing expired badge); GREEN all three approval and bundle mock suites 38/38 pass (47.9s, Edge, one worker). Angular production build pass (5.657s, initial 361.56 kB), Vitest 6/6 pass. Display retains historical Approved and separately warns expired. No server behavior or permission changes. | Live UI runtime not rerun. Local Node23.9 warning; hosted CI pins24.22.3. |
+| `2941502` complete live-browser test prerequisites | Tracked config separates ordinary stack 3 tests and dedicated T05 1 test. Missing-stack-URL discovery explicitly rejected; incomplete five-fixture input produced expected 1/1 failing test before any navigation. YAML parsed offline and prerequisites confirmed before native gate. Full Release build 0 warnings/errors (33.28s), Unit 105/105 and Architecture 4/4 pass from rebuilt binaries. | Hosted CI and complete live synthetic DB/browser test not rerun. No effect, dispatch, migration or backend change; no T05 acceptance. |
+
+The remaining backend replay concerns and queue scaling, expired Pending renewal evidence, populated 014→015 V2 upgrade and item-level high-risk matrix are open. Do not count a negative harness failure as an executed live workflow or infer that the original fixture-auth browser smoke proves OIDC. Preserve the planned 016 execution gate, and no push without authorization.
